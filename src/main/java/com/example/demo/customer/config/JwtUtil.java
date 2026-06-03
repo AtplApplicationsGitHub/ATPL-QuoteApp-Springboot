@@ -4,27 +4,34 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.util.Base64;
 import java.util.Date;
 import java.util.UUID;
 
 @Component
 public class JwtUtil {
 
-    private static final String SECRET = "MySuperSecretKeyForJwtSigning1234567890!!";
     private static final long EXPIRY_MS = 1000L * 60 * 60 * 24; // 24 hours
 
-    private final SecretKey key = Keys.hmacShaKeyFor(SECRET.getBytes());
+    private final SecretKey key;
+
+    // ✅ Secret injected from properties — never hardcoded or empty
+    public JwtUtil(@Value("${jwt.secret}") String secret) {
+        byte[] keyBytes = Base64.getDecoder().decode(secret);
+        this.key = Keys.hmacShaKeyFor(keyBytes);
+    }
 
     public String generateToken(UUID userId, UUID orgId, String username) {
         return Jwts.builder()
-                .setSubject(username)
+                .subject(username)
                 .claim("userId", userId.toString())
                 .claim("orgId", orgId.toString())
-                .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + EXPIRY_MS))
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + EXPIRY_MS))
                 .signWith(key)
                 .compact();
     }

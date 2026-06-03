@@ -9,6 +9,8 @@ import com.example.demo.customer.repository.AppUserRepository;
 import com.example.demo.customer.repository.UserOrgAccessRepository;
 import com.example.demo.organization.entity.Organization;
 import com.example.demo.organization.repository.OrganizationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +20,9 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    // ✅ Proper logger — replaces all System.out/err.println
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
@@ -32,18 +37,15 @@ public class AuthController {
                           UserOrgAccessRepository userOrgAccessRepository,
                           OrganizationRepository organizationRepository,
                           AppRoleRepository appRoleRepository) {
-        this.appUserRepository      = appUserRepository;
-        this.passwordEncoder        = passwordEncoder;
-        this.jwtUtil                = jwtUtil;
+        this.appUserRepository       = appUserRepository;
+        this.passwordEncoder         = passwordEncoder;
+        this.jwtUtil                 = jwtUtil;
         this.userOrgAccessRepository = userOrgAccessRepository;
-        this.organizationRepository = organizationRepository;
-        this.appRoleRepository      = appRoleRepository;
+        this.organizationRepository  = organizationRepository;
+        this.appRoleRepository       = appRoleRepository;
     }
 
-    @GetMapping("/hash")
-    public String hash(@RequestParam String password) {
-        return passwordEncoder.encode(password);
-    }
+    // ✅ /hash endpoint removed entirely — use PasswordHashUtil test class instead
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody Map<String, String> payload) {
@@ -51,7 +53,8 @@ public class AuthController {
             String username = payload.get("username");
             String password = payload.get("password");
 
-            System.out.println(">>> Login attempt: " + username);
+            // ✅ SLF4J logger with sanitized input — prevents log injection
+            log.info("Login attempt for user: {}", sanitizeLog(username));
 
             AppUser user = appUserRepository.findByUsernameWithRole(username);
             if (user == null) {
@@ -73,10 +76,10 @@ public class AuthController {
 
             organizationRepository.findById(user.getOrgId()).ifPresent(org -> {
                 Map<String, Object> orgMap = new HashMap<>();
-                orgMap.put("orgId", org.getOrgId().toString());
-                orgMap.put("orgName", org.getOrgName());
-                orgMap.put("orgCode", org.getOrgCode());
-                orgMap.put("role", user.getAppRole() != null ? user.getAppRole().getRoleName() : "USER");
+                orgMap.put("orgId",     org.getOrgId().toString());
+                orgMap.put("orgName",   org.getOrgName());
+                orgMap.put("orgCode",   org.getOrgCode());
+                orgMap.put("role",      user.getAppRole() != null ? user.getAppRole().getRoleName() : "USER");
                 orgMap.put("isPrimary", true);
                 orgList.add(orgMap);
             });
@@ -86,7 +89,7 @@ public class AuthController {
 
                 organizationRepository.findById(access.getOrgId()).ifPresent(org -> {
                     Map<String, Object> orgMap = new HashMap<>();
-                    orgMap.put("orgId", org.getOrgId().toString());
+                    orgMap.put("orgId",   org.getOrgId().toString());
                     orgMap.put("orgName", org.getOrgName());
                     orgMap.put("orgCode", org.getOrgCode());
 
@@ -96,13 +99,13 @@ public class AuthController {
                                 .map(AppRole::getRoleName)
                                 .orElse("USER");
                     }
-                    orgMap.put("role", roleName);
+                    orgMap.put("role",      roleName);
                     orgMap.put("isPrimary", false);
                     orgList.add(orgMap);
                 });
             }
 
-            System.out.println(">>> ✅ Login successful for: " + username + ", orgs: " + orgList.size());
+            log.info("Login successful for user: {}, orgs: {}", sanitizeLog(username), orgList.size());
 
             if (orgList.size() == 1) {
                 Map<String, Object> singleOrg = orgList.get(0);
@@ -131,8 +134,7 @@ public class AuthController {
             ));
 
         } catch (Exception e) {
-            System.err.println("❌ Login error: " + e.getMessage());
-            e.printStackTrace();
+            log.error("Login error: {}", e.getMessage());
             return ResponseEntity.status(500).body(Map.of("error", "Login failed"));
         }
     }
@@ -171,6 +173,8 @@ public class AuthController {
 
             String token = jwtUtil.generateToken(userUUID, orgUUID, user.getUsername());
 
+            log.info("Org selected for user: {}, org: {}", userUUID, orgUUID);
+
             return ResponseEntity.ok(Map.of(
                     "token",    token,
                     "userId",   user.getUserId().toString(),
@@ -182,8 +186,14 @@ public class AuthController {
             ));
 
         } catch (Exception e) {
-            System.err.println("❌ Select org error: " + e.getMessage());
+            log.error("Select org error: {}", e.getMessage());
             return ResponseEntity.status(500).body(Map.of("error", "Failed to select organization"));
         }
+    }
+
+    // ✅ Strips newlines from any value before it hits the log
+    private String sanitizeLog(String value) {
+        if (value == null) return "null";
+        return value.replaceAll("[\r\n\t]", "_");
     }
 }

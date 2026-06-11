@@ -89,4 +89,23 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
     List<QuoteHeader> findRecentQuotes(
             @Param("orgId") UUID orgId,
             @Param("sinceDate") LocalDate sinceDate);
+
+    @Query("SELECT q FROM QuoteHeader q " +
+            "JOIN FETCH q.customer c " +
+            "WHERE q.orgId = :orgId " +
+            "AND (:customerName IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :customerName, '%'))) " +
+            "AND q.quoteDate BETWEEN :fromDate AND :toDate " +
+            "ORDER BY q.quoteDate ASC")
+    List<QuoteHeader> findForReportWithCustomer(
+            @Param("orgId") UUID orgId,
+            @Param("customerName") String customerName,
+            @Param("fromDate") LocalDate fromDate,
+            @Param("toDate") LocalDate toDate
+    );
+
+    // Step 2: fetch details for those same headers (avoids MultipleBagFetchException)
+    @Query("SELECT q FROM QuoteHeader q " +
+            "LEFT JOIN FETCH q.quoteDetails " +
+            "WHERE q.quoteId IN :quoteIds")
+    List<QuoteHeader> findWithDetailsByIds(@Param("quoteIds") List<UUID> quoteIds);
 }

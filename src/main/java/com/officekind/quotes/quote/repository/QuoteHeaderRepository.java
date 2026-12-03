@@ -39,7 +39,7 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
     // ✅ List queries — no fetch needed, LAZY is fine for lists
     Optional<QuoteHeader> findByQuoteRefAndTenantId(String quoteRef, String tenantId);
     List<QuoteHeader> findByTenantId(String tenantId);
-    List<QuoteHeader> findByCustomer_CustomerIdAndTenantId(UUID customerId, String tenantId);
+    List<QuoteHeader> findByCustomerPartyIdAndTenantId(UUID customerPartyId, String tenantId);
     List<QuoteHeader> findByQuoteDateAndTenantId(LocalDate quoteDate, String tenantId);
     List<QuoteHeader> findByQuoteDateBetweenAndTenantId(LocalDate startDate, LocalDate endDate, String tenantId);
     List<QuoteHeader> findByApprovalStatusAndTenantId(String approvalStatus, String tenantId);
@@ -66,7 +66,7 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
             @Param("tenantId") String tenantId,
             @Param("minValue") BigDecimal minValue);
 
-    @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.customer WHERE q.tenantId = :tenantId")
+    @Query("SELECT q FROM QuoteHeader q WHERE q.tenantId = :tenantId")
     List<QuoteHeader> findByTenantIdWithCustomer(@Param("tenantId") String tenantId);
 
     @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.quoteDetails WHERE q.tenantId = :tenantId")
@@ -75,13 +75,13 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
     @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.quoteTermsConditions WHERE q.tenantId = :tenantId")
     List<QuoteHeader> findByTenantIdWithTerms(@Param("tenantId") String tenantId);
 
-    @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.customer WHERE q.quoteId = :quoteId AND q.tenantId = :tenantId")
+    @Query("SELECT q FROM QuoteHeader q WHERE q.quoteId = :quoteId AND q.tenantId = :tenantId")
     Optional<QuoteHeader> findByIdWithCustomer(@Param("quoteId") UUID quoteId, @Param("tenantId") String tenantId);
 
-    @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.customer WHERE q.quoteRef = :quoteRef AND q.tenantId = :tenantId")
+    @Query("SELECT q FROM QuoteHeader q WHERE q.quoteRef = :quoteRef AND q.tenantId = :tenantId")
     Optional<QuoteHeader> findByQuoteRefAndTenantIdWithCustomer(@Param("quoteRef") String quoteRef, @Param("tenantId") String tenantId);
 
-    @Query("SELECT q FROM QuoteHeader q LEFT JOIN FETCH q.customer WHERE q.customer.customerId = :customerId AND q.tenantId = :tenantId")
+    @Query("SELECT q FROM QuoteHeader q WHERE q.customerPartyId = :customerId AND q.tenantId = :tenantId")
     List<QuoteHeader> findByCustomerIdAndTenantIdWithCustomer(@Param("customerId") UUID customerId, @Param("tenantId") String tenantId);
 
     @Query("SELECT qh FROM QuoteHeader qh WHERE qh.tenantId = :tenantId " +
@@ -91,9 +91,8 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
             @Param("sinceDate") LocalDate sinceDate);
 
     @Query("SELECT q FROM QuoteHeader q " +
-            "JOIN FETCH q.customer c " +
-            "WHERE q.tenantId = :tenantId " +
-            "AND (:customerName IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :customerName, '%'))) " +
+                        "WHERE q.tenantId = :tenantId " +
+            "AND (:customerName IS NULL OR LOWER(q.customerName) LIKE LOWER(CONCAT('%', :customerName, '%'))) " +
             "AND q.quoteDate BETWEEN :fromDate AND :toDate " +
             "ORDER BY q.quoteDate ASC")
     List<QuoteHeader> findForReportWithCustomer(

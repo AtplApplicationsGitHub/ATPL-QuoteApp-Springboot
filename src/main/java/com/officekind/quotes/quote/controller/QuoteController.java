@@ -179,7 +179,7 @@ public class QuoteController {
                         String subject = "Quote " + quote.getQuoteRef() + " submitted for approval";
                         String html = "<p>Hi " + approver.getFullName() + ",</p>"
                                 + "<p>Quote <strong>" + quote.getQuoteRef() + "</strong> has been submitted for your approval.</p>"
-                                + "<p>Customer: " + (quote.getCustomer() != null ? quote.getCustomer().getName() : "—") + "<br>"
+                                + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
                                 + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>"
                                 + "<p>Please log in to QuoteApp to review.</p>";
                         brevoEmailService.sendEmail(approver.getEmail(), approver.getFullName(), subject, html);
@@ -215,7 +215,7 @@ public class QuoteController {
                         String subject = "Quote " + quote.getQuoteRef() + " has been APPROVED ✅";
                         String html = "<p>Hi " + creator.getFullName() + ",</p>"
                                 + "<p>Your quote <strong>" + quote.getQuoteRef() + "</strong> has been <strong style='color:green'>approved</strong>.</p>"
-                                + "<p>Customer: " + (quote.getCustomer() != null ? quote.getCustomer().getName() : "—") + "<br>"
+                                + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
                                 + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>";
                         brevoEmailService.sendEmail(creator.getEmail(), creator.getFullName(), subject, html);
                     }
@@ -252,7 +252,7 @@ public class QuoteController {
                         String html = "<p>Hi " + creator.getFullName() + ",</p>"
                                 + "<p>Your quote <strong>" + quote.getQuoteRef() + "</strong> has been <strong style='color:red'>rejected</strong>.</p>"
                                 + "<p>Reason: " + payload.get("rejectionReason") + "</p>"
-                                + "<p>Customer: " + (quote.getCustomer() != null ? quote.getCustomer().getName() : "—") + "<br>"
+                                + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
                                 + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>";
                         brevoEmailService.sendEmail(creator.getEmail(), creator.getFullName(), subject, html);
                     }

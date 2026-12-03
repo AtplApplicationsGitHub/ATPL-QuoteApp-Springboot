@@ -31,8 +31,8 @@ public class QuoteReportService {
         List<QuoteReportRow> rows = new ArrayList<>();
 
         for (QuoteHeader h : headers) {
-            String customerName = h.getCustomer() != null
-                    ? h.getCustomer().getName()
+            String customerName = h.getCustomerName() != null
+                    ? h.getCustomerName()
                     : "";
 
             if (h.getQuoteDetails() == null || h.getQuoteDetails().isEmpty()) {

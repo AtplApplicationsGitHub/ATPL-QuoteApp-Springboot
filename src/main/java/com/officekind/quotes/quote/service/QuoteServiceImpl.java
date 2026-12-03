@@ -1,8 +1,8 @@
 package com.officekind.quotes.quote.service;
 
-import com.officekind.quotes.customer.entity.Customer;
 import com.officekind.quotes.customer.entity.QuoteRefConfig;
-import com.officekind.quotes.customer.repository.CustomerRepository;
+import com.officekind.quotes.platform.PlatformClient;
+import com.officekind.quotes.platform.PlatformParty;
 import com.officekind.quotes.customer.repository.QuoteRefConfigRepository;
 import com.officekind.quotes.quote.entity.QuoteDetail;
 import com.officekind.quotes.quote.entity.QuoteHeader;
@@ -28,18 +28,18 @@ public class QuoteServiceImpl implements QuoteService {
     private final QuoteHeaderRepository quoteHeaderRepository;
     private final QuoteDetailRepository quoteDetailRepository;
     private final QuoteTermsConditionRepository quoteTermsConditionRepository;
-    private final CustomerRepository customerRepository;
+    private final PlatformClient platformClient;
     private final QuoteRefConfigRepository quoteRefConfigRepository;
 
     public QuoteServiceImpl(QuoteHeaderRepository quoteHeaderRepository,
                             QuoteDetailRepository quoteDetailRepository,
                             QuoteTermsConditionRepository quoteTermsConditionRepository,
-                            CustomerRepository customerRepository,
+                            PlatformClient platformClient,
                             QuoteRefConfigRepository quoteRefConfigRepository) {
         this.quoteHeaderRepository = quoteHeaderRepository;
         this.quoteDetailRepository = quoteDetailRepository;
         this.quoteTermsConditionRepository = quoteTermsConditionRepository;
-        this.customerRepository = customerRepository;
+        this.platformClient = platformClient;
         this.quoteRefConfigRepository = quoteRefConfigRepository;
     }
 
@@ -138,14 +138,14 @@ public class QuoteServiceImpl implements QuoteService {
         quoteHeader.setQuoteDate(LocalDate.now());
         quoteHeader.setQuoteRef(generateNextQuoteRef(tenantId));
 
-        // ✅ Resolve customer
-        if (quoteHeader.getCustomer() != null
-                && quoteHeader.getCustomer().getCustomerId() != null) {
-            Customer customer = customerRepository
-                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), UUID.fromString(tenantId))
-                    .orElseThrow(() -> new RuntimeException(
-                            "Customer not found or belongs to different organization"));
-            quoteHeader.setCustomer(customer);
+        // The customer is a platform party. Read it through the caller's own token, then write
+        // what the quotation says about it onto the quote itself: a sent document must keep
+        // reading the way it was sent, whatever the party master does later.
+        if (quoteHeader.getCustomerPartyId() != null) {
+            PlatformParty party = platformClient.getParty(quoteHeader.getCustomerPartyId());
+            quoteHeader.setCustomerPartyId(party.getId());
+            quoteHeader.setCustomerName(party.documentName());
+            quoteHeader.setCustomerCountryCode(party.getCountryCode());
         }
 
         // ✅ Use shared helper for totals
@@ -177,14 +177,18 @@ public class QuoteServiceImpl implements QuoteService {
                 .orElseThrow(() -> new RuntimeException(
                         "Quote not found with id: " + quoteId));
 
-        // ✅ Resolve customer if provided
-        if (quoteHeader.getCustomer() != null
-                && quoteHeader.getCustomer().getCustomerId() != null) {
-            Customer customer = customerRepository
-                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), UUID.fromString(tenantId))
-                    .orElseThrow(() -> new RuntimeException(
-                            "Customer not found or belongs to different organization"));
-            existing.setCustomer(customer);
+        // Same snapshot rule on update: re-read the party and restate it on the quote, so an
+        // edit picks up a corrected name while a quote nobody edits keeps the one it was sent with.
+        if (quoteHeader.getCustomerPartyId() != null) {
+            PlatformParty party = platformClient.getParty(quoteHeader.getCustomerPartyId());
+            existing.setCustomerPartyId(party.getId());
+            existing.setCustomerName(party.documentName());
+            existing.setCustomerCountryCode(party.getCountryCode());
+            existing.setCustomerAddress1(quoteHeader.getCustomerAddress1());
+            existing.setCustomerAddress2(quoteHeader.getCustomerAddress2());
+            existing.setCustomerCity(quoteHeader.getCustomerCity());
+            existing.setCustomerStateProvince(quoteHeader.getCustomerStateProvince());
+            existing.setCustomerEmail(quoteHeader.getCustomerEmail());
         }
 
         existing.setQuoteDate(quoteHeader.getQuoteDate());

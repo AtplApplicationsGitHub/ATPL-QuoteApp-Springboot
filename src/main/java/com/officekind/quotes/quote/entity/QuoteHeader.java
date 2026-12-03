@@ -1,6 +1,5 @@
 package com.officekind.quotes.quote.entity;
 
-import com.officekind.quotes.customer.entity.Customer;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
@@ -37,10 +36,42 @@ public class QuoteHeader {
     @Column(name = "quote_ref", length = 50, nullable = false)
     private String quoteRef;
 
-    @ManyToOne(fetch = FetchType.LAZY)                 // ✅ changed EAGER → LAZY
-    @JoinColumn(name = "customer_id", nullable = false)
-    @JsonIgnoreProperties({"hibernateLazyInitializer", "handler", "quotes"})
-    private Customer customer;
+    /**
+     * The customer, as the platform party master knows it. Not a relation any more: companies are
+     * platform parties shared with CRM and books, not rows this service owns.
+     */
+    @Column(name = "customer_party_id", nullable = false)
+    private UUID customerPartyId;
+
+    /**
+     * What the quotation said about the customer when it was written.
+     *
+     * <p>A snapshot, not a lookup, for the same reason books snapshots party details onto an
+     * invoice: a document that was sent on a date has to keep reading the way it was sent, however
+     * the party master changes afterwards. The name and country are filled from the party on save;
+     * the address block is the quote's own, because the platform's party endpoints expose identity
+     * and country but no postal address, and a quotation has to print one.
+     */
+    @Column(name = "customer_name", nullable = false, length = 255)
+    private String customerName;
+
+    @Column(name = "customer_country_code", length = 2)
+    private String customerCountryCode;
+
+    @Column(name = "customer_address1", length = 255)
+    private String customerAddress1;
+
+    @Column(name = "customer_address2", length = 255)
+    private String customerAddress2;
+
+    @Column(name = "customer_city", length = 255)
+    private String customerCity;
+
+    @Column(name = "customer_state_province", length = 255)
+    private String customerStateProvince;
+
+    @Column(name = "customer_email", length = 255)
+    private String customerEmail;
 
     @Column(name = "quote_date", nullable = false)
     private LocalDate quoteDate;
@@ -94,23 +125,27 @@ public class QuoteHeader {
     @JsonProperty("incomingTerms")
     private List<QuoteTermsCondition> incomingTerms;
 
-    public QuoteHeader(String tenantId, String quoteRef, Customer customer, LocalDate quoteDate,
-                       Integer totalQuantity, BigDecimal totalValue) {
+    public QuoteHeader(String tenantId, String quoteRef, UUID customerPartyId, String customerName,
+                       LocalDate quoteDate, Integer totalQuantity, BigDecimal totalValue) {
         this.tenantId = tenantId;
         this.quoteRef = quoteRef;
-        this.customer = customer;
+        this.customerPartyId = customerPartyId;
+        this.customerName = customerName;
         this.quoteDate = quoteDate;
         this.totalQuantity = totalQuantity;
         this.totalValue = totalValue;
     }
 
-    // ✅ derived getter — safe, reads from loaded customer
+    /**
+     * Kept so existing callers and JSON consumers keep working while the UI moves over. The id is
+     * now the platform party's, not a row in a local customer table.
+     *
+     * @deprecated use {@link #getCustomerPartyId()}; this goes once nothing reads customerId.
+     */
+    @Deprecated
     public UUID getCustomerId() {
-        return customer != null ? customer.getCustomerId() : null;
+        return customerPartyId;
     }
-
-    // ✅ removed empty setCustomerId() — was a silent no-op bug
-    // Handle customerId → customer resolution in the service layer instead
 
     // ✅ kept helper methods
     public void addQuoteDetail(QuoteDetail detail) {

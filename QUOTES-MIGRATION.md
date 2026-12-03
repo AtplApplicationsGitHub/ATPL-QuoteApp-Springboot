@@ -3,6 +3,13 @@
 Migration plan for folding this service into the OfficeKind platform as **OK Quotes**, an
 installable add-on surfaced inside the CRM.
 
+**There is a second repository.** `ATPL-QuoteApp-UI` holds this service's Angular 21 front end —
+quote list, add, edit, approve and report screens, plus the T&C library and template editors. The
+CRM UI change (`add-opportunity-quotes-ui` in officekind-crm-ui) ports its *behaviour* onto the
+shared `ok-*` components; it is a reference, not a source, because it has no i18n, uses Material
+and Tailwind, and formats money and dates to the browser's locale rather than the tenant's. Nothing
+in this document migrates that repository — it is read and left behind.
+
 **This replaces `QUOTEAPP-INTEGRATION-TASK.md`.** That document should be deleted, not archived: it
 contains a GitHub personal access token, the platform JWT secret and database passwords in plain
 text. **Rotate that GitHub token** — it has been sitting in a loose file and the document reads as
@@ -178,8 +185,12 @@ Books determines tax, place of supply and supply type itself and ignores any tax
 
 ## Open decisions
 
-1. **The quote PDF.** `QuoteReport` exists here, and Books renders invoice PDFs in-house with PDFBox
-   and zxing. Reuse that approach rather than adding a second rendering library to the platform.
+1. **The quote PDF.** Rendered today in the browser, by `shared/pdf.service.ts` in
+   **`ATPL-QuoteApp-UI`** using jsPDF — not server-side here, as an earlier draft of this document
+   said. Books renders invoice PDFs in-house with PDFBox and zxing. Two defensible answers: keep it
+   client-side and port the jsPDF service into the CRM UI, or render it here and match Books. The
+   second is better if the quote PDF ever needs a signature or a QR code, and worse if it needs to
+   change often. Decide before the PDF work starts.
 2. **Sending.** Brevo is wired up here, but the CRM already owns verified per-tenant sending domains
    with DKIM checks. Sending a customer-facing document from a tenant's own domain probably belongs
    on that path, which would make Brevo an interim answer. Needs a decision before the PDF work, not

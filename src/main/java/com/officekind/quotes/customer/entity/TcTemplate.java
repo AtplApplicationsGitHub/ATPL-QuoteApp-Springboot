@@ -24,8 +24,8 @@ public class TcTemplate {
     @Column(name = "template_id")                      // ✅ removed columnDefinition = "UUID"
     private UUID templateId;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "template_name", length = 200, nullable = false)
     private String templateName;
@@ -53,8 +53,8 @@ public class TcTemplate {
     @Column(name = "updated_datetime")
     private LocalDateTime updatedDatetime;
 
-    public TcTemplate(UUID orgId, String templateName) {
-        this.orgId = orgId;
+    public TcTemplate(String tenantId, String templateName) {
+        this.tenantId = tenantId;
         this.templateName = templateName;
     }
 
@@ -67,7 +67,7 @@ public class TcTemplate {
 
     // ✅ helper — add a term properly through the join entity
     public void addTerm(TcLibrary term) {
-        TcTemplateItem item = new TcTemplateItem(this, term, this.orgId);
+        TcTemplateItem item = new TcTemplateItem(this, term, this.tenantId);
         templateItems.add(item);
     }
 
@@ -80,7 +80,7 @@ public class TcTemplate {
     public String toString() {
         return "TcTemplate{" +
                 "templateId=" + templateId +
-                ", orgId=" + orgId +
+                ", tenantId=" + tenantId +
                 ", templateName='" + templateName + '\'' +
                 ", isActive=" + isActive +
                 '}';

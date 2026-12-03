@@ -31,8 +31,8 @@ public class QuoteHeader {
     @Column(name = "quote_id")                         // ✅ removed columnDefinition = "UUID"
     private UUID quoteId;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "quote_ref", length = 50, nullable = false)
     private String quoteRef;
@@ -94,9 +94,9 @@ public class QuoteHeader {
     @JsonProperty("incomingTerms")
     private List<QuoteTermsCondition> incomingTerms;
 
-    public QuoteHeader(UUID orgId, String quoteRef, Customer customer, LocalDate quoteDate,
+    public QuoteHeader(String tenantId, String quoteRef, Customer customer, LocalDate quoteDate,
                        Integer totalQuantity, BigDecimal totalValue) {
-        this.orgId = orgId;
+        this.tenantId = tenantId;
         this.quoteRef = quoteRef;
         this.customer = customer;
         this.quoteDate = quoteDate;

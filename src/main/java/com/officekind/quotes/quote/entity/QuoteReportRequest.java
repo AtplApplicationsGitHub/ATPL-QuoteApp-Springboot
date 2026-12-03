@@ -23,6 +23,6 @@ public class QuoteReportRequest {
     private String fyType;
 
     // org scoping (set from JWT in controller, not sent by client)
-    private java.util.UUID orgId;
+    private String tenantId;
 }
 

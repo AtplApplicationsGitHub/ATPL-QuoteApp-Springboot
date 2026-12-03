@@ -22,8 +22,8 @@ public class TcType {
     @Column(name = "type_id")                          // ✅ removed columnDefinition = "UUID"
     private UUID typeId;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "type_name", length = 100, nullable = false)
     private String typeName;
@@ -43,8 +43,8 @@ public class TcType {
     @Column(name = "updated_datetime")
     private LocalDateTime updatedDatetime;
 
-    public TcType(UUID orgId, String typeName) {
-        this.orgId = orgId;
+    public TcType(String tenantId, String typeName) {
+        this.tenantId = tenantId;
         this.typeName = typeName;
     }
 
@@ -52,7 +52,7 @@ public class TcType {
     public String toString() {
         return "TcType{" +
                 "typeId=" + typeId +
-                ", orgId=" + orgId +
+                ", tenantId=" + tenantId +
                 ", typeName='" + typeName + '\'' +
                 '}';
     }

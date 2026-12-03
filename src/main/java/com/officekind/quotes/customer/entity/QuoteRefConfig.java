@@ -23,8 +23,8 @@ public class QuoteRefConfig {
     @Column(name = "config_id")                        // ✅ removed columnDefinition = "UUID"
     private UUID configId;
 
-    @Column(name = "org_id", nullable = false, unique = true) // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false, unique = true) // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "prefix", length = 20, nullable = false)
     private String prefix = "Q";

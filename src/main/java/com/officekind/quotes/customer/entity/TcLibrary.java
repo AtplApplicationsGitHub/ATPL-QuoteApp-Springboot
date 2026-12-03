@@ -23,8 +23,8 @@ public class TcLibrary {
     @Column(name = "term_id")                          // ✅ removed columnDefinition = "UUID"
     private UUID termId;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "term_text", columnDefinition = "TEXT", nullable = false)
     private String termText;                           // ✅ kept TEXT — this is content type, not UUID
@@ -52,8 +52,8 @@ public class TcLibrary {
     @Column(name = "updated_datetime")
     private LocalDateTime updatedDatetime;
 
-    public TcLibrary(UUID orgId, String termText, TcType tcType, Integer sortOrder) {
-        this.orgId = orgId;
+    public TcLibrary(String tenantId, String termText, TcType tcType, Integer sortOrder) {
+        this.tenantId = tenantId;
         this.termText = termText;
         this.tcType = tcType;
         this.sortOrder = sortOrder;
@@ -63,7 +63,7 @@ public class TcLibrary {
     public String toString() {
         return "TcLibrary{" +
                 "termId=" + termId +
-                ", orgId=" + orgId +
+                ", tenantId=" + tenantId +
                 ", termText='" + termText + '\'' +
                 ", sortOrder=" + sortOrder +
                 '}';

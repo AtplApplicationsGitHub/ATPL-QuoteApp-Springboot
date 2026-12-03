@@ -11,31 +11,31 @@ import java.util.UUID;
 @Repository
 public interface QuoteTermsConditionRepository extends JpaRepository<QuoteTermsCondition, UUID> {
 
-    // Find by ID with org_id filtering
-    Optional<QuoteTermsCondition> findByIdAndOrgId(UUID id, UUID orgId);
+    // Find by ID with tenant_id filtering
+    Optional<QuoteTermsCondition> findByIdAndTenantId(UUID id, String tenantId);
 
     // Find by quote
-    List<QuoteTermsCondition> findByQuoteHeader_QuoteIdAndOrgId(UUID quoteId, UUID orgId);
-    List<QuoteTermsCondition> findByQuoteRefAndOrgId(String quoteRef, UUID orgId);
+    List<QuoteTermsCondition> findByQuoteHeader_QuoteIdAndTenantId(UUID quoteId, String tenantId);
+    List<QuoteTermsCondition> findByQuoteRefAndTenantId(String quoteRef, String tenantId);
 
     // Find by quote and ordered
-    List<QuoteTermsCondition> findByQuoteRefAndOrgIdOrderByGroupOrderAscTermOrderAsc(
-            String quoteRef, UUID orgId
+    List<QuoteTermsCondition> findByQuoteRefAndTenantIdOrderByGroupOrderAscTermOrderAsc(
+            String quoteRef, String tenantId
     );
 
     // Find by group
-    List<QuoteTermsCondition> findByQuoteRefAndGroupNameAndOrgId(
-            String quoteRef, String groupName, UUID orgId
+    List<QuoteTermsCondition> findByQuoteRefAndGroupNameAndTenantId(
+            String quoteRef, String groupName, String tenantId
     );
 
     // Find all for organization
-    List<QuoteTermsCondition> findByOrgId(UUID orgId);
+    List<QuoteTermsCondition> findByTenantId(String tenantId);
 
     // Delete by quote
-    void deleteByQuoteHeader_QuoteIdAndOrgId(UUID quoteId, UUID orgId);
-    void deleteByQuoteRefAndOrgId(String quoteRef, UUID orgId);
+    void deleteByQuoteHeader_QuoteIdAndTenantId(UUID quoteId, String tenantId);
+    void deleteByQuoteRefAndTenantId(String quoteRef, String tenantId);
 
     // Count terms
-    long countByQuoteRefAndOrgId(String quoteRef, UUID orgId);
-    long countByOrgId(UUID orgId);
+    long countByQuoteRefAndTenantId(String quoteRef, String tenantId);
+    long countByTenantId(String tenantId);
 }

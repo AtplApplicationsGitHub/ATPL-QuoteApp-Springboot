@@ -12,27 +12,27 @@ import java.util.Optional;
 @Repository
 public interface TcLibraryRepository extends JpaRepository<TcLibrary, UUID> {
 
-    // Find by ID with org_id filtering
-    Optional<TcLibrary> findByTermIdAndOrgId(UUID termId, UUID orgId);
+    // Find by ID with tenant_id filtering
+    Optional<TcLibrary> findByTermIdAndTenantId(UUID termId, String tenantId);
 
     // Find all terms for an organization
-    List<TcLibrary> findByOrgId(UUID orgId);
+    List<TcLibrary> findByTenantId(String tenantId);
 
     // Find by type
-    List<TcLibrary> findByTcType_TypeIdAndOrgId(UUID typeId, UUID orgId);
-    List<TcLibrary> findByTcType_TypeNameAndOrgId(String typeName, UUID orgId);
+    List<TcLibrary> findByTcType_TypeIdAndTenantId(UUID typeId, String tenantId);
+    List<TcLibrary> findByTcType_TypeNameAndTenantId(String typeName, String tenantId);
 
     // Find by text content
-    List<TcLibrary> findByTermTextContainingIgnoreCaseAndOrgId(String searchText, UUID orgId);
+    List<TcLibrary> findByTermTextContainingIgnoreCaseAndTenantId(String searchText, String tenantId);
 
     // Find ordered by sort_order
-    List<TcLibrary> findByOrgIdOrderBySortOrderAsc(UUID orgId);
-    List<TcLibrary> findByTcType_TypeIdAndOrgIdOrderBySortOrderAsc(UUID typeId, UUID orgId);
+    List<TcLibrary> findByTenantIdOrderBySortOrderAsc(String tenantId);
+    List<TcLibrary> findByTcType_TypeIdAndTenantIdOrderBySortOrderAsc(UUID typeId, String tenantId);
 
     // Count terms
-    long countByOrgId(UUID orgId);
-    long countByTcType_TypeIdAndOrgId(UUID typeId, UUID orgId);
+    long countByTenantId(String tenantId);
+    long countByTcType_TypeIdAndTenantId(UUID typeId, String tenantId);
 
-    @Query("SELECT t FROM TcLibrary t LEFT JOIN FETCH t.tcType WHERE t.orgId = :orgId ORDER BY t.sortOrder ASC")
-    List<TcLibrary> findByOrgIdWithTypeOrderBySortOrderAsc(@Param("orgId") UUID orgId);
+    @Query("SELECT t FROM TcLibrary t LEFT JOIN FETCH t.tcType WHERE t.tenantId = :tenantId ORDER BY t.sortOrder ASC")
+    List<TcLibrary> findByTenantIdWithTypeOrderBySortOrderAsc(@Param("tenantId") String tenantId);
 }

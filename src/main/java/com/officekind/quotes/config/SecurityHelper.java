@@ -23,14 +23,30 @@ import java.util.UUID;
 @Component
 public class SecurityHelper {
 
-    /** The tenant the caller's token is for. */
-    public UUID getCurrentOrgId() {
+    /**
+     * The tenant the caller's token is for, as the platform spells it — a string, matching
+     * {@code tenant_id varchar} in books and crm-api, so one id means one thing everywhere and
+     * the row-level-security policies can compare it to {@code current_setting} without a cast.
+     */
+    public String getCurrentTenantId() {
         String tenantId = TenantContext.getTenantId();
         if (tenantId == null || tenantId.isBlank()) {
             throw new IllegalStateException(
                     "No tenant on the request. Every endpoint requires a platform token carrying tenantId.");
         }
-        return parse(tenantId, "tenantId");
+        return tenantId;
+    }
+
+    /**
+     * The same tenant, as a UUID, for the tables that still call the column {@code org_id}.
+     *
+     * @deprecated only the local customer, organization and user tables still use this, and they
+     *     are being replaced by platform parties and platform users. Use
+     *     {@link #getCurrentTenantId()}; this goes when those tables do.
+     */
+    @Deprecated
+    public UUID getCurrentOrgId() {
+        return parse(getCurrentTenantId(), "tenantId");
     }
 
     /** The authenticated user, from the token's subject. */

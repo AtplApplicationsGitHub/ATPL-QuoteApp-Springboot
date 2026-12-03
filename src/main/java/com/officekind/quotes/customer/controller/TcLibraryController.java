@@ -37,8 +37,8 @@ public class TcLibraryController {
     @GetMapping("/types")
     public ResponseEntity<List<TcType>> getAllTypes() {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            List<TcType> types = tcTypeRepository.findByOrgId(orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            List<TcType> types = tcTypeRepository.findByTenantId(tenantId);
             return ResponseEntity.ok(types);
         } catch (Exception e) {
             System.err.println("❌ Error fetching types: " + e.getMessage());
@@ -49,10 +49,10 @@ public class TcLibraryController {
     @PostMapping("/types")
     public ResponseEntity<TcType> createType(@RequestBody TcType tcType) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            tcType.setOrgId(orgId);
+            tcType.setTenantId(tenantId);
             tcType.setCreatedBy(userId);
             tcType.setUpdatedBy(userId);
 
@@ -67,9 +67,9 @@ public class TcLibraryController {
     @DeleteMapping("/types/{id}")
     public ResponseEntity<Void> deleteType(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
 
-            TcType type = tcTypeRepository.findByTypeIdAndOrgId(id, orgId)
+            TcType type = tcTypeRepository.findByTypeIdAndTenantId(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Type not found"));
 
             tcTypeRepository.delete(type);
@@ -88,8 +88,8 @@ public class TcLibraryController {
     @GetMapping("/terms")
     public ResponseEntity<List<TcLibrary>> getAllTerms() {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            List<TcLibrary> terms = tcLibraryRepository.findByOrgIdWithTypeOrderBySortOrderAsc(orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            List<TcLibrary> terms = tcLibraryRepository.findByTenantIdWithTypeOrderBySortOrderAsc(tenantId);
             return ResponseEntity.ok(terms);
         } catch (Exception e) {
             System.err.println("❌ Error fetching terms: " + e.getMessage());
@@ -100,32 +100,32 @@ public class TcLibraryController {
     @PostMapping("/terms")
     public ResponseEntity<TcLibrary> createTerm(@RequestBody TcLibrary term) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            term.setOrgId(orgId);
+            term.setTenantId(tenantId);
             term.setCreatedBy(userId);
             term.setUpdatedBy(userId);
 
             if (term.getTcType() == null || term.getTcType().getTypeId() == null) {
-                TcType generalType = tcTypeRepository.findByTypeNameAndOrgId("General", orgId)
+                TcType generalType = tcTypeRepository.findByTypeNameAndTenantId("General", tenantId)
                         .orElseGet(() -> {
                             TcType t = new TcType();
                             t.setTypeName("General");
-                            t.setOrgId(orgId);
+                            t.setTenantId(tenantId);
                             t.setCreatedBy(userId);
                             t.setUpdatedBy(userId);
                             return tcTypeRepository.save(t);
                         });
                 term.setTcType(generalType);
             } else {
-                TcType type = tcTypeRepository.findByTypeIdAndOrgId(term.getTcType().getTypeId(), orgId)
+                TcType type = tcTypeRepository.findByTypeIdAndTenantId(term.getTcType().getTypeId(), tenantId)
                         .orElseThrow(() -> new RuntimeException("Type not found"));
                 term.setTcType(type);
             }
 
             if (term.getSortOrder() == null) {
-                int maxOrder = (int) tcLibraryRepository.countByOrgId(orgId);
+                int maxOrder = (int) tcLibraryRepository.countByTenantId(tenantId);
                 term.setSortOrder(maxOrder + 1);
             }
 
@@ -141,10 +141,10 @@ public class TcLibraryController {
     @PutMapping("/terms/{id}")
     public ResponseEntity<TcLibrary> updateTerm(@PathVariable UUID id, @RequestBody TcLibrary term) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            TcLibrary existing = tcLibraryRepository.findByTermIdAndOrgId(id, orgId)
+            TcLibrary existing = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Term not found"));
 
             existing.setTermText(term.getTermText());
@@ -155,7 +155,7 @@ public class TcLibraryController {
             }
 
             if (term.getTcType() != null && term.getTcType().getTypeId() != null) {
-                TcType type = tcTypeRepository.findByTypeIdAndOrgId(term.getTcType().getTypeId(), orgId)
+                TcType type = tcTypeRepository.findByTypeIdAndTenantId(term.getTcType().getTypeId(), tenantId)
                         .orElseThrow(() -> new RuntimeException("Type not found"));
                 existing.setTcType(type);
             } else {
@@ -177,9 +177,9 @@ public class TcLibraryController {
     @DeleteMapping("/terms/{id}")
     public ResponseEntity<Void> deleteTerm(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
 
-            TcLibrary term = tcLibraryRepository.findByTermIdAndOrgId(id, orgId)
+            TcLibrary term = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Term not found"));
 
             tcLibraryRepository.delete(term);
@@ -203,12 +203,12 @@ public class TcLibraryController {
     @PutMapping("/terms/reorder")
     public ResponseEntity<Void> reorderTerms(@RequestBody List<ReorderItem> items) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
             for (ReorderItem item : items) {
                 UUID termId = UUID.fromString(item.termId);
-                tcLibraryRepository.findByTermIdAndOrgId(termId, orgId).ifPresent(term -> {
+                tcLibraryRepository.findByTermIdAndTenantId(termId, tenantId).ifPresent(term -> {
                     term.setSortOrder(item.sortOrder);
                     term.setUpdatedBy(userId);
                     tcLibraryRepository.save(term);

@@ -11,18 +11,18 @@ import java.util.UUID;
 @Repository
 public interface TcTypeRepository extends JpaRepository<TcType, UUID> {
 
-    // Find by ID with org_id filtering
-    Optional<TcType> findByTypeIdAndOrgId(UUID typeId, UUID orgId);
+    // Find by ID with tenant_id filtering
+    Optional<TcType> findByTypeIdAndTenantId(UUID typeId, String tenantId);
 
     // Find by type name
-    Optional<TcType> findByTypeNameAndOrgId(String typeName, UUID orgId);
+    Optional<TcType> findByTypeNameAndTenantId(String typeName, String tenantId);
 
     // Find all types for an organization
-    List<TcType> findByOrgId(UUID orgId);
+    List<TcType> findByTenantId(String tenantId);
 
     // Check existence
-    boolean existsByTypeNameAndOrgId(String typeName, UUID orgId);
+    boolean existsByTypeNameAndTenantId(String typeName, String tenantId);
 
     // Count types
-    long countByOrgId(UUID orgId);
+    long countByTenantId(String tenantId);
 }

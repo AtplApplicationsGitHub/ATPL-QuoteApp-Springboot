@@ -20,8 +20,8 @@ public class TcTemplateItem {
     @Column(name = "id")
     private UUID id;
 
-    @Column(name = "org_id", nullable = false)
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)
+    private String tenantId;
 
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
@@ -33,9 +33,9 @@ public class TcTemplateItem {
     @JoinColumn(name = "term_id", nullable = false)
     private TcLibrary term;
 
-    public TcTemplateItem(TcTemplate template, TcLibrary term, UUID orgId) {
+    public TcTemplateItem(TcTemplate template, TcLibrary term, String tenantId) {
         this.template = template;
         this.term = term;
-        this.orgId = orgId;
+        this.tenantId = tenantId;
     }
 }

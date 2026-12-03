@@ -27,21 +27,21 @@ public class QuoteRefConfigController {
 
     @GetMapping
     public ResponseEntity<QuoteRefConfig> getConfig() {
-        UUID orgId = securityHelper.getCurrentOrgId();
-        QuoteRefConfig config = configRepository.findByOrgId(orgId)
-                .orElseGet(() -> defaultConfig(orgId));
+        String tenantId = securityHelper.getCurrentTenantId();
+        QuoteRefConfig config = configRepository.findByTenantId(tenantId)
+                .orElseGet(() -> defaultConfig(tenantId));
         return ResponseEntity.ok(config);
     }
 
     @PostMapping
     public ResponseEntity<QuoteRefConfig> saveConfig(@RequestBody QuoteRefConfig config) {
-        UUID orgId = securityHelper.getCurrentOrgId();
+        String tenantId = securityHelper.getCurrentTenantId();
         UUID userId = securityHelper.getCurrentUserId();
 
-        QuoteRefConfig existing = configRepository.findByOrgId(orgId)
+        QuoteRefConfig existing = configRepository.findByTenantId(tenantId)
                 .orElseGet(() -> {
                     QuoteRefConfig c = new QuoteRefConfig();
-                    c.setOrgId(orgId);
+                    c.setTenantId(tenantId);
                     c.setCreatedBy(userId);
                     c.setLastSerial(0);
                     return c;
@@ -60,9 +60,9 @@ public class QuoteRefConfigController {
         return ResponseEntity.ok(configRepository.save(existing));
     }
 
-    private QuoteRefConfig defaultConfig(UUID orgId) {
+    private QuoteRefConfig defaultConfig(String tenantId) {
         QuoteRefConfig c = new QuoteRefConfig();
-        c.setOrgId(orgId);
+        c.setTenantId(tenantId);
         return c;
     }
 }

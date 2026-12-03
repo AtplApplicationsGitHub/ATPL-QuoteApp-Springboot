@@ -46,11 +46,11 @@ public class QuoteServiceImpl implements QuoteService {
     // ── Queries ───────────────────────────────────────────────────────
 
     @Override
-    public List<QuoteHeader> getAllQuotes(UUID orgId) {
-        List<QuoteHeader> quotes = quoteHeaderRepository.findByOrgIdWithCustomer(orgId);
+    public List<QuoteHeader> getAllQuotes(String tenantId) {
+        List<QuoteHeader> quotes = quoteHeaderRepository.findByTenantIdWithCustomer(tenantId);
 
-        List<QuoteHeader> quotesWithDetails = quoteHeaderRepository.findByOrgIdWithDetails(orgId);
-        List<QuoteHeader> quotesWithTerms = quoteHeaderRepository.findByOrgIdWithTerms(orgId);
+        List<QuoteHeader> quotesWithDetails = quoteHeaderRepository.findByTenantIdWithDetails(tenantId);
+        List<QuoteHeader> quotesWithTerms = quoteHeaderRepository.findByTenantIdWithTerms(tenantId);
 
         Map<UUID, QuoteHeader> detailsMap = quotesWithDetails.stream()
                 .collect(java.util.stream.Collectors.toMap(QuoteHeader::getQuoteId, q -> q));
@@ -70,15 +70,15 @@ public class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public Optional<QuoteHeader> getQuoteById(UUID quoteId, UUID orgId) {
-        Optional<QuoteHeader> quote = quoteHeaderRepository.findByIdWithCustomer(quoteId, orgId);
+    public Optional<QuoteHeader> getQuoteById(UUID quoteId, String tenantId) {
+        Optional<QuoteHeader> quote = quoteHeaderRepository.findByIdWithCustomer(quoteId, tenantId);
 
         quote.ifPresent(q -> {
-            quoteHeaderRepository.findByIdWithDetails(quoteId, orgId)
+            quoteHeaderRepository.findByIdWithDetails(quoteId, tenantId)
                     .ifPresent(qWithDetails ->
                             q.setQuoteDetails(qWithDetails.getQuoteDetails()));
 
-            quoteHeaderRepository.findByIdWithTerms(quoteId, orgId)
+            quoteHeaderRepository.findByIdWithTerms(quoteId, tenantId)
                     .ifPresent(qWithTerms ->
                             q.setQuoteTermsConditions(qWithTerms.getQuoteTermsConditions()));
         });
@@ -87,15 +87,15 @@ public class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public Optional<QuoteHeader> getQuoteByRef(String quoteRef, UUID orgId) {
-        Optional<QuoteHeader> quote = quoteHeaderRepository.findByQuoteRefAndOrgIdWithCustomer(quoteRef, orgId);
+    public Optional<QuoteHeader> getQuoteByRef(String quoteRef, String tenantId) {
+        Optional<QuoteHeader> quote = quoteHeaderRepository.findByQuoteRefAndTenantIdWithCustomer(quoteRef, tenantId);
 
         quote.ifPresent(q -> {
-            quoteHeaderRepository.findByIdWithDetails(q.getQuoteId(), orgId)
+            quoteHeaderRepository.findByIdWithDetails(q.getQuoteId(), tenantId)
                     .ifPresent(qWithDetails ->
                             q.setQuoteDetails(qWithDetails.getQuoteDetails()));
 
-            quoteHeaderRepository.findByIdWithTerms(q.getQuoteId(), orgId)
+            quoteHeaderRepository.findByIdWithTerms(q.getQuoteId(), tenantId)
                     .ifPresent(qWithTerms ->
                             q.setQuoteTermsConditions(qWithTerms.getQuoteTermsConditions()));
         });
@@ -104,11 +104,11 @@ public class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public List<QuoteHeader> getQuotesByCustomerId(UUID customerId, UUID orgId) {
-        List<QuoteHeader> quotes = quoteHeaderRepository.findByCustomerIdAndOrgIdWithCustomer(customerId, orgId);
+    public List<QuoteHeader> getQuotesByCustomerId(UUID customerId, String tenantId) {
+        List<QuoteHeader> quotes = quoteHeaderRepository.findByCustomerIdAndTenantIdWithCustomer(customerId, tenantId);
 
-        List<QuoteHeader> quotesWithDetails = quoteHeaderRepository.findByOrgIdWithDetails(orgId);
-        List<QuoteHeader> quotesWithTerms = quoteHeaderRepository.findByOrgIdWithTerms(orgId);
+        List<QuoteHeader> quotesWithDetails = quoteHeaderRepository.findByTenantIdWithDetails(tenantId);
+        List<QuoteHeader> quotesWithTerms = quoteHeaderRepository.findByTenantIdWithTerms(tenantId);
 
         Map<UUID, QuoteHeader> detailsMap = quotesWithDetails.stream()
                 .collect(java.util.stream.Collectors.toMap(QuoteHeader::getQuoteId, q -> q));
@@ -130,19 +130,19 @@ public class QuoteServiceImpl implements QuoteService {
     // ── Create ────────────────────────────────────────────────────────
 
     @Override
-    public QuoteHeader createQuote(QuoteHeader quoteHeader, UUID orgId, UUID userId) {
+    public QuoteHeader createQuote(QuoteHeader quoteHeader, String tenantId, UUID userId) {
 
-        quoteHeader.setOrgId(orgId);
+        quoteHeader.setTenantId(tenantId);
         quoteHeader.setCreatedBy(userId);
         quoteHeader.setUpdatedBy(userId);
         quoteHeader.setQuoteDate(LocalDate.now());
-        quoteHeader.setQuoteRef(generateNextQuoteRef(orgId));
+        quoteHeader.setQuoteRef(generateNextQuoteRef(tenantId));
 
         // ✅ Resolve customer
         if (quoteHeader.getCustomer() != null
                 && quoteHeader.getCustomer().getCustomerId() != null) {
             Customer customer = customerRepository
-                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), orgId)
+                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), UUID.fromString(tenantId))
                     .orElseThrow(() -> new RuntimeException(
                             "Customer not found or belongs to different organization"));
             quoteHeader.setCustomer(customer);
@@ -156,7 +156,7 @@ public class QuoteServiceImpl implements QuoteService {
         // ✅ Save incoming terms
         if (quoteHeader.getIncomingTerms() != null) {
             for (QuoteTermsCondition term : quoteHeader.getIncomingTerms()) {
-                term.setOrgId(orgId);
+                term.setTenantId(tenantId);
                 term.setQuoteHeader(savedQuote);
                 term.setQuoteRef(savedQuote.getQuoteRef());
                 term.setCreatedBy(userId);
@@ -172,8 +172,8 @@ public class QuoteServiceImpl implements QuoteService {
 
     @Override
     public QuoteHeader updateQuote(UUID quoteId, QuoteHeader quoteHeader,
-                                   UUID orgId, UUID userId) {
-        QuoteHeader existing = quoteHeaderRepository.findByQuoteIdAndOrgId(quoteId, orgId)
+                                   String tenantId, UUID userId) {
+        QuoteHeader existing = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
                 .orElseThrow(() -> new RuntimeException(
                         "Quote not found with id: " + quoteId));
 
@@ -181,7 +181,7 @@ public class QuoteServiceImpl implements QuoteService {
         if (quoteHeader.getCustomer() != null
                 && quoteHeader.getCustomer().getCustomerId() != null) {
             Customer customer = customerRepository
-                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), orgId)
+                    .findByCustomerIdAndOrgId(quoteHeader.getCustomer().getCustomerId(), UUID.fromString(tenantId))
                     .orElseThrow(() -> new RuntimeException(
                             "Customer not found or belongs to different organization"));
             existing.setCustomer(customer);
@@ -201,7 +201,7 @@ public class QuoteServiceImpl implements QuoteService {
 
         // ✅ Recalculate totals from DB — not from LAZY collection
         List<QuoteDetail> allDetails = quoteDetailRepository
-                .findByQuoteHeader_QuoteIdAndOrgId(quoteId, orgId);
+                .findByQuoteHeader_QuoteIdAndTenantId(quoteId, tenantId);
 
         int totalQty = allDetails.stream()
                 .mapToInt(d -> d.getItemQuantity() != null ? d.getItemQuantity() : 0)
@@ -220,19 +220,19 @@ public class QuoteServiceImpl implements QuoteService {
 
     @Override
     public void updateQuoteTerms(UUID quoteId, List<QuoteTermsCondition> terms,
-                                 UUID orgId, UUID userId) {
-        QuoteHeader header = quoteHeaderRepository.findByIdWithTerms(quoteId, orgId)
+                                 String tenantId, UUID userId) {
+        QuoteHeader header = quoteHeaderRepository.findByIdWithTerms(quoteId, tenantId)
                 .orElseThrow(() -> new RuntimeException(
                         "Quote not found with id: " + quoteId));
 
         // ✅ Delete existing then flush before re-inserting
         List<QuoteTermsCondition> existingTerms = quoteTermsConditionRepository
-                .findByQuoteHeader_QuoteIdAndOrgId(quoteId, orgId);
+                .findByQuoteHeader_QuoteIdAndTenantId(quoteId, tenantId);
         quoteTermsConditionRepository.deleteAll(existingTerms);
         quoteTermsConditionRepository.flush(); // ✅ prevents constraint violation on re-insert
 
         for (QuoteTermsCondition term : terms) {
-            term.setOrgId(orgId);
+            term.setTenantId(tenantId);
             term.setQuoteHeader(header);
             term.setQuoteRef(header.getQuoteRef());
             term.setCreatedBy(userId);
@@ -244,8 +244,8 @@ public class QuoteServiceImpl implements QuoteService {
     // ── Delete ────────────────────────────────────────────────────────
 
     @Override
-    public void deleteQuote(UUID quoteId, UUID orgId) {
-        QuoteHeader quote = quoteHeaderRepository.findByQuoteIdAndOrgId(quoteId, orgId)
+    public void deleteQuote(UUID quoteId, String tenantId) {
+        QuoteHeader quote = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
                 .orElseThrow(() -> new RuntimeException(
                         "Quote not found with id: " + quoteId));
         quoteHeaderRepository.delete(quote);
@@ -254,13 +254,13 @@ public class QuoteServiceImpl implements QuoteService {
     // ── Quote Details ─────────────────────────────────────────────────
 
     @Override
-    public QuoteDetail addQuoteDetail(QuoteDetail quoteDetail, UUID orgId, UUID userId) {
+    public QuoteDetail addQuoteDetail(QuoteDetail quoteDetail, String tenantId, UUID userId) {
         UUID quoteId = quoteDetail.getQuoteId();
-        QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndOrgId(quoteId, orgId)
+        QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
                 .orElseThrow(() -> new RuntimeException(
                         "Quote not found with id: " + quoteId));
 
-        quoteDetail.setOrgId(orgId);
+        quoteDetail.setTenantId(tenantId);
         quoteDetail.setQuoteHeader(header);
         quoteDetail.setQuoteRef(header.getQuoteRef());
         quoteDetail.setCreatedBy(userId);
@@ -274,14 +274,14 @@ public class QuoteServiceImpl implements QuoteService {
         ));
 
         QuoteDetail savedDetail = quoteDetailRepository.save(quoteDetail);
-        recalculateHeaderTotals(quoteId, orgId, userId);
+        recalculateHeaderTotals(quoteId, tenantId, userId);
         return savedDetail;
     }
 
     @Override
     public QuoteDetail updateQuoteDetail(UUID slNo, QuoteDetail quoteDetail,
-                                         UUID orgId, UUID userId) {
-        QuoteDetail existingDetail = quoteDetailRepository.findBySlNoAndOrgId(slNo, orgId)
+                                         String tenantId, UUID userId) {
+        QuoteDetail existingDetail = quoteDetailRepository.findBySlNoAndTenantId(slNo, tenantId)
                 .orElseThrow(() -> new RuntimeException(
                         "Quote detail not found with slNo: " + slNo));
 
@@ -302,28 +302,28 @@ public class QuoteServiceImpl implements QuoteService {
         ));
 
         QuoteDetail updatedDetail = quoteDetailRepository.save(existingDetail);
-        recalculateHeaderTotals(headerId, orgId, userId);
+        recalculateHeaderTotals(headerId, tenantId, userId);
         return updatedDetail;
     }
 
     @Override
-    public void deleteQuoteDetail(UUID slNo, UUID orgId) {
-        QuoteDetail detail = quoteDetailRepository.findBySlNoAndOrgId(slNo, orgId)
+    public void deleteQuoteDetail(UUID slNo, String tenantId) {
+        QuoteDetail detail = quoteDetailRepository.findBySlNoAndTenantId(slNo, tenantId)
                 .orElseThrow(() -> new RuntimeException("Quote detail not found"));
 
         // ✅ fetch headerId via repo query — no LAZY relationship access
         UUID headerId = quoteDetailRepository.findQuoteIdBySlNo(slNo);
 
         quoteDetailRepository.delete(detail);
-        recalculateHeaderTotals(headerId, orgId, null);
+        recalculateHeaderTotals(headerId, tenantId, null);
     }
 
     // ── Quote Reference Generation ────────────────────────────────────
 
     @Override
-    public String generateNextQuoteRef(UUID orgId) {
+    public String generateNextQuoteRef(String tenantId) {
         LocalDate today = LocalDate.now();
-        QuoteRefConfig config = getOrCreateConfig(orgId, today);
+        QuoteRefConfig config = getOrCreateConfig(tenantId, today);
 
         boolean shouldReset = shouldResetSerial(config, today);
         if (shouldReset) {
@@ -339,9 +339,9 @@ public class QuoteServiceImpl implements QuoteService {
     }
 
     @Override
-    public String peekNextQuoteRef(UUID orgId) {
+    public String peekNextQuoteRef(String tenantId) {
         LocalDate today = LocalDate.now();
-        QuoteRefConfig config = getOrCreateConfig(orgId, today);
+        QuoteRefConfig config = getOrCreateConfig(tenantId, today);
 
         boolean shouldReset = shouldResetSerial(config, today);
         int nextSerial = (shouldReset ? 0 : config.getLastSerial()) + 1;
@@ -366,11 +366,11 @@ public class QuoteServiceImpl implements QuoteService {
         };
     }
 
-    private QuoteRefConfig getOrCreateConfig(UUID orgId, LocalDate today) {
-        return quoteRefConfigRepository.findByOrgId(orgId)
+    private QuoteRefConfig getOrCreateConfig(String tenantId, LocalDate today) {
+        return quoteRefConfigRepository.findByTenantId(tenantId)
                 .orElseGet(() -> {
                     QuoteRefConfig def = new QuoteRefConfig();
-                    def.setOrgId(orgId);
+                    def.setTenantId(tenantId);
                     def.setLastSerial(0);
                     def.setLastResetDate(today);
                     return quoteRefConfigRepository.save(def);
@@ -428,7 +428,7 @@ public class QuoteServiceImpl implements QuoteService {
         BigDecimal totalValue = BigDecimal.ZERO;
 
         for (QuoteDetail detail : quoteHeader.getQuoteDetails()) {
-            detail.setOrgId(quoteHeader.getOrgId());
+            detail.setTenantId(quoteHeader.getTenantId());
             detail.setQuoteHeader(quoteHeader);
             detail.setQuoteRef(quoteHeader.getQuoteRef());
             detail.setCreatedBy(quoteHeader.getCreatedBy());
@@ -451,12 +451,12 @@ public class QuoteServiceImpl implements QuoteService {
     }
 
     // ✅ Used after add/update/delete of individual line items
-    private void recalculateHeaderTotals(UUID quoteId, UUID orgId, UUID userId) {
-        QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndOrgId(quoteId, orgId)
+    private void recalculateHeaderTotals(UUID quoteId, String tenantId, UUID userId) {
+        QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
                 .orElseThrow(() -> new RuntimeException("Quote not found"));
 
         List<QuoteDetail> allDetails = quoteDetailRepository
-                .findByQuoteHeader_QuoteIdAndOrgId(quoteId, orgId);
+                .findByQuoteHeader_QuoteIdAndTenantId(quoteId, tenantId);
 
         int totalQty = allDetails.stream()
                 .mapToInt(d -> d.getItemQuantity() != null ? d.getItemQuantity() : 0)

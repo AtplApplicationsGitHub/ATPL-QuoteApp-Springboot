@@ -6,5 +6,5 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface QuoteRefConfigRepository extends JpaRepository<QuoteRefConfig, UUID> {
-    Optional<QuoteRefConfig> findByOrgId(UUID orgId);
+    Optional<QuoteRefConfig> findByTenantId(String tenantId);
 }

@@ -51,8 +51,8 @@ public class QuoteController {
     @GetMapping
     public ResponseEntity<List<QuoteHeader>> getAllQuotes() {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            List<QuoteHeader> quotes = quoteService.getAllQuotes(orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            List<QuoteHeader> quotes = quoteService.getAllQuotes(tenantId);
             return new ResponseEntity<>(quotes, HttpStatus.OK);
         } catch (Exception e) {
             System.err.println("❌ Error fetching quotes: " + e.getMessage());
@@ -63,8 +63,8 @@ public class QuoteController {
     @GetMapping("/{id}")
     public ResponseEntity<QuoteHeader> getQuoteById(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            Optional<QuoteHeader> quote = quoteService.getQuoteById(id, orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            Optional<QuoteHeader> quote = quoteService.getQuoteById(id, tenantId);
             return quote.map(value -> new ResponseEntity<>(value, HttpStatus.OK))
                     .orElseGet(() -> new ResponseEntity<>(HttpStatus.NOT_FOUND));
         } catch (Exception e) {
@@ -76,8 +76,8 @@ public class QuoteController {
     @GetMapping("/ref/{quoteRef}")
     public ResponseEntity<QuoteHeader> getQuoteByRef(@PathVariable String quoteRef) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            Optional<QuoteHeader> quote = quoteService.getQuoteByRef(quoteRef, orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            Optional<QuoteHeader> quote = quoteService.getQuoteByRef(quoteRef, tenantId);
             return quote.map(value -> new ResponseEntity<>(value, HttpStatus.OK))
                     .orElseGet(() -> new ResponseEntity<>(HttpStatus.NOT_FOUND));
         } catch (Exception e) {
@@ -89,8 +89,8 @@ public class QuoteController {
     @GetMapping("/customer/{customerId}")
     public ResponseEntity<List<QuoteHeader>> getQuotesByCustomerId(@PathVariable UUID customerId) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            List<QuoteHeader> quotes = quoteService.getQuotesByCustomerId(customerId, orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            List<QuoteHeader> quotes = quoteService.getQuotesByCustomerId(customerId, tenantId);
             return new ResponseEntity<>(quotes, HttpStatus.OK);
         } catch (Exception e) {
             System.err.println("❌ Error fetching quotes by customer: " + e.getMessage());
@@ -101,8 +101,8 @@ public class QuoteController {
     @GetMapping("/next-ref")
     public ResponseEntity<String> getNextQuoteRef() {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            String nextRef = quoteService.peekNextQuoteRef(orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            String nextRef = quoteService.peekNextQuoteRef(tenantId);
             return ResponseEntity.ok(nextRef);
         } catch (Exception e) {
             System.err.println("❌ Error generating quote ref: " + e.getMessage());
@@ -113,9 +113,9 @@ public class QuoteController {
     @PostMapping
     public ResponseEntity<QuoteHeader> createQuote(@RequestBody QuoteHeader quoteHeader) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
-            QuoteHeader createdQuote = quoteService.createQuote(quoteHeader, orgId, userId);
+            QuoteHeader createdQuote = quoteService.createQuote(quoteHeader, tenantId, userId);
             return new ResponseEntity<>(createdQuote, HttpStatus.CREATED);
         } catch (Exception e) {
             System.err.println("❌ Error creating quote: " + e.getMessage());
@@ -128,9 +128,9 @@ public class QuoteController {
     public ResponseEntity<QuoteHeader> updateQuote(@PathVariable UUID id,
                                                    @RequestBody QuoteHeader quoteHeader) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
-            QuoteHeader updatedQuote = quoteService.updateQuote(id, quoteHeader, orgId, userId);
+            QuoteHeader updatedQuote = quoteService.updateQuote(id, quoteHeader, tenantId, userId);
             return new ResponseEntity<>(updatedQuote, HttpStatus.OK);
         } catch (RuntimeException e) {
             System.err.println("❌ Error updating quote: " + e.getMessage());
@@ -146,9 +146,9 @@ public class QuoteController {
     public ResponseEntity<Void> updateQuoteTerms(@PathVariable UUID id,
                                                  @RequestBody List<QuoteTermsCondition> terms) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
-            quoteService.updateQuoteTerms(id, terms, orgId, userId);
+            quoteService.updateQuoteTerms(id, terms, tenantId, userId);
             return new ResponseEntity<>(HttpStatus.OK);
         } catch (Exception e) {
             System.err.println("❌ Error updating quote terms: " + e.getMessage());
@@ -161,10 +161,10 @@ public class QuoteController {
     public ResponseEntity<?> submitForApproval(@PathVariable UUID id,
                                                @RequestBody Map<String, String> payload) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            QuoteHeader quote = quoteService.getQuoteById(id, orgId)
+            QuoteHeader quote = quoteService.getQuoteById(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Quote not found"));
 
             quote.setApprovalStatus("PENDING");
@@ -172,8 +172,8 @@ public class QuoteController {
             quoteHeaderRepository.save(quote);
 
             // Notify approvers
-            appRoleRepository.findByRoleNameAndOrgId("Quote Approver", orgId).ifPresent(role -> {
-                List<AppUser> approvers = appUserRepository.findByOrgIdAndAppRole(orgId, role);
+            appRoleRepository.findByRoleNameAndOrgId("Quote Approver", UUID.fromString(tenantId)).ifPresent(role -> {
+                List<AppUser> approvers = appUserRepository.findByOrgIdAndAppRole(UUID.fromString(tenantId), role);
                 for (AppUser approver : approvers) {
                     if (approver.getEmail() != null && !approver.getEmail().isBlank()) {
                         String subject = "Quote " + quote.getQuoteRef() + " submitted for approval";
@@ -198,10 +198,10 @@ public class QuoteController {
     public ResponseEntity<?> approveQuote(@PathVariable UUID id,
                                           @RequestBody Map<String, String> payload) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            QuoteHeader quote = quoteService.getQuoteById(id, orgId)
+            QuoteHeader quote = quoteService.getQuoteById(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Quote not found"));
 
             quote.setApprovalStatus("APPROVED");
@@ -233,10 +233,10 @@ public class QuoteController {
     public ResponseEntity<?> rejectQuote(@PathVariable UUID id,
                                          @RequestBody Map<String, String> payload) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            QuoteHeader quote = quoteService.getQuoteById(id, orgId)
+            QuoteHeader quote = quoteService.getQuoteById(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Quote not found"));
 
             quote.setApprovalStatus("REJECTED");
@@ -269,8 +269,8 @@ public class QuoteController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteQuote(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            quoteService.deleteQuote(id, orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            quoteService.deleteQuote(id, tenantId);
             return new ResponseEntity<>(HttpStatus.NO_CONTENT);
         } catch (RuntimeException e) {
             System.err.println("❌ Error deleting quote: " + e.getMessage());
@@ -284,9 +284,9 @@ public class QuoteController {
     @PostMapping("/detail")
     public ResponseEntity<QuoteDetail> addQuoteDetail(@RequestBody QuoteDetail quoteDetail) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
-            QuoteDetail addedDetail = quoteService.addQuoteDetail(quoteDetail, orgId, userId);
+            QuoteDetail addedDetail = quoteService.addQuoteDetail(quoteDetail, tenantId, userId);
             return new ResponseEntity<>(addedDetail, HttpStatus.CREATED);
         } catch (RuntimeException e) {
             System.err.println("❌ Error adding quote detail: " + e.getMessage());
@@ -303,9 +303,9 @@ public class QuoteController {
     public ResponseEntity<QuoteDetail> updateQuoteDetail(@PathVariable UUID slNo,
                                                          @RequestBody QuoteDetail quoteDetail) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
-            QuoteDetail updatedDetail = quoteService.updateQuoteDetail(slNo, quoteDetail, orgId, userId);
+            QuoteDetail updatedDetail = quoteService.updateQuoteDetail(slNo, quoteDetail, tenantId, userId);
             return new ResponseEntity<>(updatedDetail, HttpStatus.OK);
         } catch (RuntimeException e) {
             System.err.println("❌ Error updating quote detail: " + e.getMessage());
@@ -320,8 +320,8 @@ public class QuoteController {
     @DeleteMapping("/detail/{slNo}")
     public ResponseEntity<Void> deleteQuoteDetail(@PathVariable UUID slNo) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            quoteService.deleteQuoteDetail(slNo, orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            quoteService.deleteQuoteDetail(slNo, tenantId);
             return new ResponseEntity<>(HttpStatus.NO_CONTENT);
         } catch (RuntimeException e) {
             System.err.println("❌ Error deleting quote detail: " + e.getMessage());

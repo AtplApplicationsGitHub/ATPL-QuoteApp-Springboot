@@ -37,8 +37,8 @@ public class TcTemplateController {
     @GetMapping
     public ResponseEntity<List<TcTemplate>> getAll() {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            List<TcTemplate> templates = tcTemplateRepository.findByOrgIdWithItems(orgId);
+            String tenantId = securityHelper.getCurrentTenantId();
+            List<TcTemplate> templates = tcTemplateRepository.findByTenantIdWithItems(tenantId);
             return ResponseEntity.ok(templates);
         } catch (Exception e) {
             System.err.println("❌ Error fetching templates: " + e.getMessage());
@@ -49,8 +49,8 @@ public class TcTemplateController {
     @GetMapping("/{id}")
     public ResponseEntity<TcTemplate> getById(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
-            return tcTemplateRepository.findByTemplateIdAndOrgIdWithItems(id, orgId)
+            String tenantId = securityHelper.getCurrentTenantId();
+            return tcTemplateRepository.findByTemplateIdAndTenantIdWithItems(id, tenantId)
                     .map(ResponseEntity::ok)
                     .orElse(ResponseEntity.notFound().build());
         } catch (Exception e) {
@@ -62,11 +62,11 @@ public class TcTemplateController {
     @PostMapping
     public ResponseEntity<TcTemplate> create(@RequestBody Map<String, Object> payload) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
             TcTemplate template = new TcTemplate();
-            template.setOrgId(orgId);
+            template.setTenantId(tenantId);
             template.setTemplateName((String) payload.get("templateName"));
             template.setCreatedBy(userId);
             template.setUpdatedBy(userId);
@@ -76,7 +76,7 @@ public class TcTemplateController {
                 template.getTemplateItems().clear();  // wipe existing items first (important for update)
                 termIdsRaw.forEach(id -> {
                     UUID termId = UUID.fromString(id.toString());
-                    TcLibrary term = tcLibraryRepository.findByTermIdAndOrgId(termId, orgId)
+                    TcLibrary term = tcLibraryRepository.findByTermIdAndTenantId(termId, tenantId)
                             .orElseThrow(() -> new RuntimeException("Term not found: " + termId));
                     template.addTerm(term);  // ✅ uses the helper that creates TcTemplateItem correctly
                 });
@@ -96,10 +96,10 @@ public class TcTemplateController {
     public ResponseEntity<TcTemplate> update(@PathVariable UUID id,
                                              @RequestBody Map<String, Object> payload) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
             UUID userId = securityHelper.getCurrentUserId();
 
-            TcTemplate template = tcTemplateRepository.findByTemplateIdAndOrgId(id, orgId)
+            TcTemplate template = tcTemplateRepository.findByTemplateIdAndTenantId(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Template not found"));
 
             template.setTemplateName((String) payload.get("templateName"));
@@ -110,7 +110,7 @@ public class TcTemplateController {
                 template.getTemplateItems().clear();  // wipe existing items first (important for update)
                 termIdsRaw.forEach(rawId -> {
                     UUID termId = UUID.fromString(rawId.toString());
-                    TcLibrary term = tcLibraryRepository.findByTermIdAndOrgId(termId, orgId)
+                    TcLibrary term = tcLibraryRepository.findByTermIdAndTenantId(termId, tenantId)
                             .orElseThrow(() -> new RuntimeException("Term not found: " + termId));
                     template.addTerm(term);
                 });
@@ -131,9 +131,9 @@ public class TcTemplateController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         try {
-            UUID orgId = securityHelper.getCurrentOrgId();
+            String tenantId = securityHelper.getCurrentTenantId();
 
-            TcTemplate template = tcTemplateRepository.findByTemplateIdAndOrgId(id, orgId)
+            TcTemplate template = tcTemplateRepository.findByTemplateIdAndTenantId(id, tenantId)
                     .orElseThrow(() -> new RuntimeException("Template not found"));
 
             tcTemplateRepository.delete(template);

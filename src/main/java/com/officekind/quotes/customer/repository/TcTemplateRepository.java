@@ -14,38 +14,38 @@ import java.util.UUID;
 @Repository
 public interface TcTemplateRepository extends JpaRepository<TcTemplate, UUID> {
 
-    // Find by ID with org_id filtering
-    Optional<TcTemplate> findByTemplateIdAndOrgId(UUID templateId, UUID orgId);
+    // Find by ID with tenant_id filtering
+    Optional<TcTemplate> findByTemplateIdAndTenantId(UUID templateId, String tenantId);
 
     // Find by template name
-    Optional<TcTemplate> findByTemplateNameAndOrgId(String templateName, UUID orgId);
-    List<TcTemplate> findByTemplateNameContainingIgnoreCaseAndOrgId(String templateName, UUID orgId);
+    Optional<TcTemplate> findByTemplateNameAndTenantId(String templateName, String tenantId);
+    List<TcTemplate> findByTemplateNameContainingIgnoreCaseAndTenantId(String templateName, String tenantId);
 
     // Find all templates for an organization
-    List<TcTemplate> findByOrgId(UUID orgId);
+    List<TcTemplate> findByTenantId(String tenantId);
 
     // Find active templates only
-    List<TcTemplate> findByOrgIdAndIsActiveTrue(UUID orgId);
+    List<TcTemplate> findByTenantIdAndIsActiveTrue(String tenantId);
 
     // Check existence
-    boolean existsByTemplateNameAndOrgId(String templateName, UUID orgId);
+    boolean existsByTemplateNameAndTenantId(String templateName, String tenantId);
 
     // Count templates
-    long countByOrgId(UUID orgId);
-    long countByOrgIdAndIsActiveTrue(UUID orgId);
+    long countByTenantId(String tenantId);
+    long countByTenantIdAndIsActiveTrue(String tenantId);
 
     // Custom query to find templates with specific term
     @Query("SELECT DISTINCT t FROM TcTemplate t " +
             "JOIN t.templateItems item " +
-            "WHERE t.orgId = :orgId AND item.term.termId = :termId")
+            "WHERE t.tenantId = :tenantId AND item.term.termId = :termId")
     List<TcTemplate> findTemplatesContainingTerm(
-            @Param("orgId") UUID orgId,
+            @Param("tenantId") String tenantId,
             @Param("termId") UUID termId
     );
 
-    @Query("SELECT t FROM TcTemplate t LEFT JOIN FETCH t.templateItems ti LEFT JOIN FETCH ti.term term LEFT JOIN FETCH term.tcType WHERE t.templateId = :templateId AND t.orgId = :orgId")
-    Optional<TcTemplate> findByTemplateIdAndOrgIdWithItems(@Param("templateId") UUID templateId, @Param("orgId") UUID orgId);
+    @Query("SELECT t FROM TcTemplate t LEFT JOIN FETCH t.templateItems ti LEFT JOIN FETCH ti.term term LEFT JOIN FETCH term.tcType WHERE t.templateId = :templateId AND t.tenantId = :tenantId")
+    Optional<TcTemplate> findByTemplateIdAndTenantIdWithItems(@Param("templateId") UUID templateId, @Param("tenantId") String tenantId);
 
-    @Query("SELECT t FROM TcTemplate t LEFT JOIN FETCH t.templateItems ti LEFT JOIN FETCH ti.term term LEFT JOIN FETCH term.tcType WHERE t.orgId = :orgId")
-    List<TcTemplate> findByOrgIdWithItems(@Param("orgId") UUID orgId);
+    @Query("SELECT t FROM TcTemplate t LEFT JOIN FETCH t.templateItems ti LEFT JOIN FETCH ti.term term LEFT JOIN FETCH term.tcType WHERE t.tenantId = :tenantId")
+    List<TcTemplate> findByTenantIdWithItems(@Param("tenantId") String tenantId);
 }

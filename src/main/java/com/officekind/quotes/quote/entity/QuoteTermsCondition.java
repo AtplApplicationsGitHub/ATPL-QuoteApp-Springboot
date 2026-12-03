@@ -23,8 +23,8 @@ public class QuoteTermsCondition {
     @Column(name = "id")                               // ✅ removed columnDefinition = "UUID"
     private UUID id;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "quote_ref", length = 50)
     private String quoteRef;
@@ -61,9 +61,9 @@ public class QuoteTermsCondition {
     @Column(name = "updated_datetime")
     private LocalDateTime updatedDatetime;
 
-    public QuoteTermsCondition(UUID orgId, String quoteRef, String groupName, String termText,
+    public QuoteTermsCondition(String tenantId, String quoteRef, String groupName, String termText,
                                Integer groupOrder, Integer termOrder) {
-        this.orgId = orgId;
+        this.tenantId = tenantId;
         this.quoteRef = quoteRef;
         this.groupName = groupName;
         this.termText = termText;
@@ -75,7 +75,7 @@ public class QuoteTermsCondition {
     public String toString() {
         return "QuoteTermsCondition{" +
                 "id=" + id +
-                ", orgId=" + orgId +
+                ", tenantId=" + tenantId +
                 ", quoteRef='" + quoteRef + '\'' +
                 ", groupName='" + groupName + '\'' +
                 ", groupOrder=" + groupOrder +

@@ -23,7 +23,7 @@ public class QuoteReportService {
         LocalDate to   = range[1];
 
         List<QuoteHeader> headers = quoteHeaderRepository.findForReportWithCustomer(
-                request.getOrgId(),
+                request.getTenantId(),
                 request.getCustomerName(),
                 range[0], range[1]
         );

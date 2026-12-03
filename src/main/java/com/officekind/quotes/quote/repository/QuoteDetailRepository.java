@@ -14,40 +14,40 @@ import java.util.UUID;
 @Repository
 public interface QuoteDetailRepository extends JpaRepository<QuoteDetail, UUID> {
 
-    // Find by ID with org_id filtering
-    Optional<QuoteDetail> findBySlNoAndOrgId(UUID slNo, UUID orgId);
+    // Find by ID with tenant_id filtering
+    Optional<QuoteDetail> findBySlNoAndTenantId(UUID slNo, String tenantId);
 
     // Find by quote
-    List<QuoteDetail> findByQuoteHeader_QuoteIdAndOrgId(UUID quoteId, UUID orgId);
-    List<QuoteDetail> findByQuoteRefAndOrgId(String quoteRef, UUID orgId);
+    List<QuoteDetail> findByQuoteHeader_QuoteIdAndTenantId(UUID quoteId, String tenantId);
+    List<QuoteDetail> findByQuoteRefAndTenantId(String quoteRef, String tenantId);
 
     // Find all for organization
-    List<QuoteDetail> findByOrgId(UUID orgId);
+    List<QuoteDetail> findByTenantId(String tenantId);
 
     // Find by item description
-    List<QuoteDetail> findByItemDescContainingIgnoreCaseAndOrgId(String itemDesc, UUID orgId);
+    List<QuoteDetail> findByItemDescContainingIgnoreCaseAndTenantId(String itemDesc, String tenantId);
 
     // Delete by quote
-    void deleteByQuoteHeader_QuoteIdAndOrgId(UUID quoteId, UUID orgId);
-    void deleteByQuoteRefAndOrgId(String quoteRef, UUID orgId);
+    void deleteByQuoteHeader_QuoteIdAndTenantId(UUID quoteId, String tenantId);
+    void deleteByQuoteRefAndTenantId(String quoteRef, String tenantId);
 
     // Count items
-    long countByQuoteRefAndOrgId(String quoteRef, UUID orgId);
-    long countByOrgId(UUID orgId);
+    long countByQuoteRefAndTenantId(String quoteRef, String tenantId);
+    long countByTenantId(String tenantId);
 
     // Custom queries
     @Query("SELECT SUM(qd.itemValue) FROM QuoteDetail qd " +
-            "WHERE qd.quoteRef = :quoteRef AND qd.orgId = :orgId")
+            "WHERE qd.quoteRef = :quoteRef AND qd.tenantId = :tenantId")
     BigDecimal calculateTotalValueByQuoteRef(
             @Param("quoteRef") String quoteRef,
-            @Param("orgId") UUID orgId
+            @Param("tenantId") String tenantId
     );
 
     @Query("SELECT SUM(qd.itemQuantity) FROM QuoteDetail qd " +
-            "WHERE qd.quoteRef = :quoteRef AND qd.orgId = :orgId")
+            "WHERE qd.quoteRef = :quoteRef AND qd.tenantId = :tenantId")
     Integer calculateTotalQuantityByQuoteRef(
             @Param("quoteRef") String quoteRef,
-            @Param("orgId") UUID orgId
+            @Param("tenantId") String tenantId
     );
 
     @Query("SELECT qd.quoteHeader.quoteId FROM QuoteDetail qd WHERE qd.slNo = :slNo")

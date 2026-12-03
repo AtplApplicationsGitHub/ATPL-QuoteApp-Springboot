@@ -24,8 +24,8 @@ public class QuoteDetail {
     @Column(name = "sl_no")                            // ✅ removed columnDefinition = "UUID"
     private UUID slNo;
 
-    @Column(name = "org_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
-    private UUID orgId;
+    @Column(name = "tenant_id", nullable = false)         // ✅ removed columnDefinition = "UUID"
+    private String tenantId;
 
     @Column(name = "quote_ref", length = 50, nullable = false)
     private String quoteRef;
@@ -69,9 +69,9 @@ public class QuoteDetail {
     @Transient
     private UUID quoteId;
 
-    public QuoteDetail(UUID orgId, String quoteRef, String itemDesc, BigDecimal itemUnitRate,
+    public QuoteDetail(String tenantId, String quoteRef, String itemDesc, BigDecimal itemUnitRate,
                        Integer itemQuantity, BigDecimal itemValue) {
-        this.orgId = orgId;
+        this.tenantId = tenantId;
         this.quoteRef = quoteRef;
         this.itemDesc = itemDesc;
         this.itemUnitRate = itemUnitRate;
@@ -83,7 +83,7 @@ public class QuoteDetail {
     public String toString() {
         return "QuoteDetail{" +
                 "slNo=" + slNo +
-                ", orgId=" + orgId +
+                ", tenantId=" + tenantId +
                 ", quoteRef='" + quoteRef + '\'' +
                 ", itemDesc='" + itemDesc + '\'' +
                 ", itemQuantity=" + itemQuantity +

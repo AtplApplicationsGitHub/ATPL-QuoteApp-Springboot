@@ -1,6 +1,6 @@
-package com.officekind.quotes.customer.repository;
+package com.officekind.quotes.terms;
 
-import com.officekind.quotes.customer.entity.TcType;
+import com.officekind.quotes.terms.TcType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

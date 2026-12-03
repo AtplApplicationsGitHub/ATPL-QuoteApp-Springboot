@@ -1,9 +1,9 @@
 package com.officekind.quotes.quote.service;
 
-import com.officekind.quotes.customer.entity.QuoteRefConfig;
+import com.officekind.quotes.quote.entity.QuoteRefConfig;
 import com.officekind.quotes.platform.PlatformClient;
 import com.officekind.quotes.platform.PlatformParty;
-import com.officekind.quotes.customer.repository.QuoteRefConfigRepository;
+import com.officekind.quotes.quote.repository.QuoteRefConfigRepository;
 import com.officekind.quotes.quote.entity.QuoteDetail;
 import com.officekind.quotes.quote.entity.QuoteHeader;
 import com.officekind.quotes.quote.entity.QuoteTermsCondition;

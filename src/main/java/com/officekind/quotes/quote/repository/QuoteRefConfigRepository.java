@@ -1,6 +1,6 @@
-package com.officekind.quotes.customer.repository;
+package com.officekind.quotes.quote.repository;
 
-import com.officekind.quotes.customer.entity.QuoteRefConfig;
+import com.officekind.quotes.quote.entity.QuoteRefConfig;
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.Optional;
 import java.util.UUID;

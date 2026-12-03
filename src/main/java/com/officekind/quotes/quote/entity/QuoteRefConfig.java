@@ -1,4 +1,4 @@
-package com.officekind.quotes.customer.entity;
+package com.officekind.quotes.quote.entity;
 
 import jakarta.persistence.*;
 import lombok.Getter;

@@ -1,10 +1,10 @@
-package com.officekind.quotes.customer.controller;
+package com.officekind.quotes.terms;
 
 import com.officekind.quotes.config.SecurityHelper;
-import com.officekind.quotes.customer.entity.TcLibrary;
-import com.officekind.quotes.customer.entity.TcType;
-import com.officekind.quotes.customer.repository.TcLibraryRepository;
-import com.officekind.quotes.customer.repository.TcTypeRepository;
+import com.officekind.quotes.terms.TcLibrary;
+import com.officekind.quotes.terms.TcType;
+import com.officekind.quotes.terms.TcLibraryRepository;
+import com.officekind.quotes.terms.TcTypeRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;

@@ -1,8 +1,8 @@
-package com.officekind.quotes.customer.controller;
+package com.officekind.quotes.quote.controller;
 
 import com.officekind.quotes.config.SecurityHelper;
-import com.officekind.quotes.customer.entity.QuoteRefConfig;
-import com.officekind.quotes.customer.repository.QuoteRefConfigRepository;
+import com.officekind.quotes.quote.entity.QuoteRefConfig;
+import com.officekind.quotes.quote.repository.QuoteRefConfigRepository;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

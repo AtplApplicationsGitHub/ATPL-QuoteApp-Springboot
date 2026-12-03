@@ -1,6 +1,6 @@
-package com.officekind.quotes.customer.repository;
+package com.officekind.quotes.terms;
 
-import com.officekind.quotes.customer.entity.TcTemplate;
+import com.officekind.quotes.terms.TcTemplate;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;

@@ -1,4 +1,4 @@
-package com.officekind.quotes.customer.entity;
+package com.officekind.quotes.terms;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;

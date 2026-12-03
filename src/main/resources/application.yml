@@ -1,0 +1,69 @@
+spring:
+  application:
+    name: ok-quotes
+
+  datasource:
+    url: ${QUOTES_DB_URL:jdbc:postgresql://localhost:5435/okquotes_db}
+    username: ${QUOTES_DB_USER:okquotes}
+    password: ${QUOTES_DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      # The schema belongs to Flyway. Hibernate only checks that the entities match it.
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: ${QUOTES_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        default_schema: quotes
+        jdbc:
+          lob:
+            non_contextual_creation: true
+        boot:
+          allow_jdbc_metadata_access: false
+
+  flyway:
+    enabled: true
+    schemas: quotes
+    default-schema: quotes
+    # The pre-migration schema was created by Hibernate and exists in deployed databases
+    # already. V1 is a marker, not a create script — see db/migration/README.md.
+    baseline-on-migrate: true
+    baseline-version: 1
+
+server:
+  port: ${QUOTES_PORT:8095}
+
+platform:
+  service:
+    url: ${PLATFORM_SERVICE_URL:http://localhost:8090}
+
+books:
+  service:
+    url: ${BOOKS_SERVICE_URL:http://localhost:8100}
+
+app:
+  jwt:
+    # Validated, never minted. OK Quotes issues no tokens: every one comes from
+    # platform-service. No default — the app must not start with a guessable secret.
+    secret: ${JWT_SECRET:}
+
+brevo:
+  api:
+    key: ${BREVO_API_KEY:}
+  sender:
+    email: ${BREVO_SENDER_EMAIL:no-reply@officekind.com}
+    name: ${BREVO_SENDER_NAME:OK Quotes}
+
+springdoc:
+  api-docs:
+    enabled: ${QUOTES_API_DOCS:true}
+  swagger-ui:
+    enabled: ${QUOTES_API_DOCS:true}
+
+logging:
+  level:
+    com.officekind.quotes: ${QUOTES_LOG_LEVEL:INFO}

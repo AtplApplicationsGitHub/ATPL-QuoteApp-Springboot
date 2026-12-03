@@ -8,24 +8,11 @@
         <version>4.0.7</version>
         <relativePath/>
     </parent>
-    <groupId>com.example</groupId>
-    <artifactId>demo</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
-    <name>demo</name>
-    <description>demo</description>
-    <url/>
-    <licenses>
-        <license/>
-    </licenses>
-    <developers>
-        <developer/>
-    </developers>
-    <scm>
-        <connection/>
-        <developerConnection/>
-        <tag/>
-        <url/>
-    </scm>
+    <groupId>com.officekind</groupId>
+    <artifactId>ok-quotes</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <name>OK Quotes</name>
+    <description>Quotations and proposals for OfficeKind — the sales document, with no financial posting of its own</description>
     <properties>
         <java.version>21</java.version>
         <spring-framework.version>7.0.8</spring-framework.version>
@@ -116,7 +103,43 @@
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>3.0.0</version>
         </dependency>
+            <!--
+          The platform's shared contracts: ApiResponse/PagedResponse envelopes, TenantContext,
+          and the exception types the GlobalExceptionHandler maps. Depending on it is what makes
+          this service's error and paging shapes identical to crm-api's and books'. The
+          platform-context module (com.adventsys.platform.context.TenantContext) arrives
+          transitively, which is the one crm-api imports.
+        -->
+        <dependency>
+            <groupId>com.adventsys</groupId>
+            <artifactId>adventsys-platform-core</artifactId>
+            <version>1.5.0</version>
+        </dependency>
+
+        <!--
+          The schema was hand-managed with ddl-auto=validate. Flyway takes it over so a tenant
+          column or an RLS policy is a reviewable file rather than something somebody ran by hand
+          against staging. See db/migration/README.md for why V1 is a baseline marker.
+        -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
     </dependencies>
+
+
+    <repositories>
+        <!-- adventsys-platform-core is published to GitHub Packages; credentials come from the
+             developer's own ~/.m2/settings.xml under the server id "github". None are committed. -->
+        <repository>
+            <id>github</id>
+            <url>https://maven.pkg.github.com/AtplApplicationsGitHub/adventsys-platform-core</url>
+        </repository>
+    </repositories>
 
     <build>
         <plugins>

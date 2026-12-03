@@ -1,6 +1,5 @@
 package com.officekind.quotes.config;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -30,10 +29,9 @@ public class SecurityConfig {
     private final List<String> allowedOrigins;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
-                          @Value("${quotes.cors.allowed-origins:http://localhost:4300}")
-                          List<String> allowedOrigins) {
+                          QuotesProperties quotesProperties) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
-        this.allowedOrigins = allowedOrigins;
+        this.allowedOrigins = quotesProperties.getCors().getAllowedOrigins();
     }
 
     @Bean

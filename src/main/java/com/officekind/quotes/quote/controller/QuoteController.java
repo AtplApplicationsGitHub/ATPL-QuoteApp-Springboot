@@ -2,9 +2,10 @@ package com.officekind.quotes.quote.controller;
 import org.springframework.transaction.annotation.Transactional;
 import com.officekind.quotes.config.BrevoEmailService;
 import com.officekind.quotes.config.SecurityHelper;
-import com.officekind.quotes.customer.entity.AppUser;
-import com.officekind.quotes.customer.repository.AppRoleRepository;
-import com.officekind.quotes.customer.repository.AppUserRepository;
+import com.officekind.quotes.config.QuotesProperties;
+import lombok.extern.slf4j.Slf4j;
+import com.officekind.quotes.platform.PlatformClient;
+import com.officekind.quotes.platform.PlatformUser;
 import com.officekind.quotes.quote.entity.QuoteDetail;
 import com.officekind.quotes.quote.entity.QuoteHeader;
 import com.officekind.quotes.quote.entity.QuoteTermsCondition;
@@ -21,30 +22,29 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/quotes")
-@CrossOrigin(origins = {
-        "https://699db1e4064fec9991497b90--sprightly-vacherin-2274ac.netlify.app",
-        "http://localhost:4200"
-})
+@Slf4j
+// The @CrossOrigin that used to be here listed a Netlify deploy-preview URL and localhost:4200.
+// CORS is one decision for the whole service now, in SecurityConfig, from quotes.cors.allowed-origins.
 public class QuoteController {
 
     private final QuoteService quoteService;
     private final QuoteHeaderRepository quoteHeaderRepository;
     private final BrevoEmailService brevoEmailService;
-    private final AppUserRepository appUserRepository;
-    private final AppRoleRepository appRoleRepository;
+    private final PlatformClient platformClient;
+    private final QuotesProperties quotesProperties;
     private final SecurityHelper securityHelper;
 
     public QuoteController(QuoteService quoteService,
                            QuoteHeaderRepository quoteHeaderRepository,
                            BrevoEmailService brevoEmailService,
-                           AppUserRepository appUserRepository,
-                           AppRoleRepository appRoleRepository,
+                           PlatformClient platformClient,
+                           QuotesProperties quotesProperties,
                            SecurityHelper securityHelper) {
         this.quoteService           = quoteService;
         this.quoteHeaderRepository  = quoteHeaderRepository;
         this.brevoEmailService      = brevoEmailService;
-        this.appUserRepository      = appUserRepository;
-        this.appRoleRepository      = appRoleRepository;
+        this.platformClient         = platformClient;
+        this.quotesProperties       = quotesProperties;
         this.securityHelper         = securityHelper;
     }
 
@@ -171,21 +171,28 @@ public class QuoteController {
             quote.setUpdatedBy(userId);
             quoteHeaderRepository.save(quote);
 
-            // Notify approvers
-            appRoleRepository.findByRoleNameAndOrgId("Quote Approver", UUID.fromString(tenantId)).ifPresent(role -> {
-                List<AppUser> approvers = appUserRepository.findByOrgIdAndAppRole(UUID.fromString(tenantId), role);
-                for (AppUser approver : approvers) {
-                    if (approver.getEmail() != null && !approver.getEmail().isBlank()) {
-                        String subject = "Quote " + quote.getQuoteRef() + " submitted for approval";
-                        String html = "<p>Hi " + approver.getFullName() + ",</p>"
-                                + "<p>Quote <strong>" + quote.getQuoteRef() + "</strong> has been submitted for your approval.</p>"
-                                + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
-                                + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>"
-                                + "<p>Please log in to QuoteApp to review.</p>";
-                        brevoEmailService.sendEmail(approver.getEmail(), approver.getFullName(), subject, html);
-                    }
+            // Notify whoever may approve. The old code read a local app_role row literally named
+            // "Quote Approver"; the platform has a fixed set of roles and no such name, so which
+            // one counts is configuration. An empty result is logged, never fatal — a quote must
+            // still submit when nobody can be addressed.
+            String approverRole = quotesProperties.getApproverRole();
+            List<PlatformUser> approvers = platformClient.usersWithRole(approverRole);
+            if (approvers.isEmpty()) {
+                log.warn("Quote {} submitted, but no {} users were found to notify in tenant {}",
+                        quote.getQuoteRef(), approverRole, tenantId);
+            }
+            for (PlatformUser approver : approvers) {
+                if (approver.getEmail() != null && !approver.getEmail().isBlank()) {
+                    String name = approver.getDisplayName() != null ? approver.getDisplayName() : "there";
+                    String subject = "Quote " + quote.getQuoteRef() + " submitted for approval";
+                    String html = "<p>Hi " + name + ",</p>"
+                            + "<p>Quote <strong>" + quote.getQuoteRef() + "</strong> has been submitted for your approval.</p>"
+                            + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
+                            + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>"
+                            + "<p>Please log in to OK Quotes to review.</p>";
+                    brevoEmailService.sendEmail(approver.getEmail(), name, subject, html);
                 }
-            });
+            }
 
             return ResponseEntity.ok(quote);
         } catch (Exception e) {
@@ -210,14 +217,14 @@ public class QuoteController {
             quoteHeaderRepository.save(quote);
 
             if (quote.getCreatedBy() != null) {
-                appUserRepository.findById(quote.getCreatedBy()).ifPresent(creator -> {
+                platformClient.getUser(quote.getCreatedBy()).ifPresent(creator -> {
                     if (creator.getEmail() != null && !creator.getEmail().isBlank()) {
                         String subject = "Quote " + quote.getQuoteRef() + " has been APPROVED ✅";
-                        String html = "<p>Hi " + creator.getFullName() + ",</p>"
+                        String html = "<p>Hi " + creatorName(creator) + ",</p>"
                                 + "<p>Your quote <strong>" + quote.getQuoteRef() + "</strong> has been <strong style='color:green'>approved</strong>.</p>"
                                 + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
                                 + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>";
-                        brevoEmailService.sendEmail(creator.getEmail(), creator.getFullName(), subject, html);
+                        brevoEmailService.sendEmail(creator.getEmail(), creatorName(creator), subject, html);
                     }
                 });
             }
@@ -246,15 +253,15 @@ public class QuoteController {
             quoteHeaderRepository.save(quote);
 
             if (quote.getCreatedBy() != null) {
-                appUserRepository.findById(quote.getCreatedBy()).ifPresent(creator -> {
+                platformClient.getUser(quote.getCreatedBy()).ifPresent(creator -> {
                     if (creator.getEmail() != null && !creator.getEmail().isBlank()) {
                         String subject = "Quote " + quote.getQuoteRef() + " has been REJECTED ❌";
-                        String html = "<p>Hi " + creator.getFullName() + ",</p>"
+                        String html = "<p>Hi " + creatorName(creator) + ",</p>"
                                 + "<p>Your quote <strong>" + quote.getQuoteRef() + "</strong> has been <strong style='color:red'>rejected</strong>.</p>"
                                 + "<p>Reason: " + payload.get("rejectionReason") + "</p>"
                                 + "<p>Customer: " + (quote.getCustomerName() != null ? quote.getCustomerName() : "—") + "<br>"
                                 + "Total Value: " + quote.getCurrency() + " " + quote.getTotalValue() + "</p>";
-                        brevoEmailService.sendEmail(creator.getEmail(), creator.getFullName(), subject, html);
+                        brevoEmailService.sendEmail(creator.getEmail(), creatorName(creator), subject, html);
                     }
                 });
             }
@@ -330,5 +337,12 @@ public class QuoteController {
             System.err.println("❌ Error deleting quote detail: " + e.getMessage());
             return new ResponseEntity<>(HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    /** Platform users have a display name; fall back to something addressable rather than "null". */
+    private static String creatorName(PlatformUser user) {
+        return (user.getDisplayName() != null && !user.getDisplayName().isBlank())
+                ? user.getDisplayName()
+                : "there";
     }
 }

@@ -17,6 +17,9 @@ import org.springframework.web.client.RestTemplate;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
+import java.util.ArrayList;
+import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -34,6 +37,10 @@ public class PlatformClient {
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
     private final String platformBaseUrl;
+
+    private static final int USER_PAGE_SIZE = 100;
+    /** A tenant with more users than this does not address its approvals by listing everyone. */
+    private static final int MAX_USER_PAGES = 20;
 
     public PlatformClient(RestTemplate restTemplate,
                           ObjectMapper objectMapper,
@@ -65,6 +72,80 @@ public class PlatformClient {
         } catch (Exception e) {
             throw new IllegalStateException("Could not read the customer from platform-service", e);
         }
+    }
+
+    /**
+     * One tenant user, for addressing them by name and email. Empty rather than throwing when the
+     * platform refuses or does not know them — a notification is never a reason to fail the action
+     * that triggered it.
+     */
+    public Optional<PlatformUser> getUser(UUID userId) {
+        try {
+            ResponseEntity<JsonNode> response = restTemplate.exchange(
+                    platformBaseUrl + "/api/v1/core/users/" + userId,
+                    HttpMethod.GET,
+                    new HttpEntity<>(forwardedHeaders()),
+                    JsonNode.class);
+            JsonNode body = response.getBody();
+            if (body == null) {
+                return Optional.empty();
+            }
+            JsonNode data = body.has("data") ? body.get("data") : body;
+            return Optional.ofNullable(objectMapper.treeToValue(data, PlatformUser.class));
+        } catch (Exception e) {
+            log.warn("Could not read user {} to notify them: {}", userId, e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * The tenant's users holding a given platform role.
+     *
+     * <p>The platform's user list has no role filter, so this pages through and filters here. It
+     * also requires the {@code users.view} authority, and the token being forwarded is the
+     * caller's — a salesperson submitting a quote will usually not have it. That case returns
+     * empty rather than throwing: a quote must still submit when the notification cannot be
+     * addressed. The caller logs it.
+     *
+     * <p>Making this work for everyone needs a service credential, the way crm-api does it with
+     * {@code platform.service-auth.*}. That credential does not exist for this service yet.
+     */
+    public List<PlatformUser> usersWithRole(String role) {
+        List<PlatformUser> matches = new ArrayList<>();
+        int page = 0;
+        try {
+            while (page < MAX_USER_PAGES) {
+                ResponseEntity<JsonNode> response = restTemplate.exchange(
+                        platformBaseUrl + "/api/v1/core/users?page=" + page + "&size=" + USER_PAGE_SIZE,
+                        HttpMethod.GET,
+                        new HttpEntity<>(forwardedHeaders()),
+                        JsonNode.class);
+                JsonNode body = response.getBody();
+                JsonNode data = (body != null && body.has("data")) ? body.get("data") : body;
+                JsonNode content = (data != null && data.has("content")) ? data.get("content") : null;
+                if (content == null || !content.isArray() || content.isEmpty()) {
+                    break;
+                }
+                for (JsonNode node : content) {
+                    PlatformUser user = objectMapper.treeToValue(node, PlatformUser.class);
+                    if (role.equalsIgnoreCase(user.getRole())) {
+                        matches.add(user);
+                    }
+                }
+                if (content.size() < USER_PAGE_SIZE) {
+                    break;
+                }
+                page++;
+            }
+        } catch (HttpClientErrorException.Forbidden | HttpClientErrorException.Unauthorized e) {
+            log.warn("Could not read tenant users to find {} approvers: the caller's token lacks "
+                    + "users.view. A service credential is needed for this.", role);
+            return List.of();
+        } catch (Exception e) {
+            log.warn("Could not read tenant users to find {} approvers: {}", role, e.getMessage());
+            return List.of();
+        }
+        return matches;
     }
 
     /**

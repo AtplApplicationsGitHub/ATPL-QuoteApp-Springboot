@@ -37,6 +37,15 @@ spring:
 server:
   port: ${QUOTES_PORT:8095}
 
+quotes:
+  # The platform role whose holders are emailed when a quote is submitted for approval. The
+  # platform's roles are a fixed set — SUPER_ADMIN, ADMIN, HR_MANAGER, MANAGER, EMPLOYEE, MEMBER,
+  # VIEWER — and none of them says "approves quotes", so which one counts is a deployment's call.
+  approver-role: ${QUOTES_APPROVER_ROLE:MANAGER}
+  cors:
+    # Browsers that call this service directly: the CRM UI's Quotes screens.
+    allowed-origins: ${QUOTES_CORS_ORIGINS:http://localhost:4300}
+
 platform:
   service:
     url: ${PLATFORM_SERVICE_URL:http://localhost:8090}

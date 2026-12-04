@@ -1,0 +1,10 @@
+# The image builds from source (multi-stage); don't ship host build output or VCS/IDE cruft.
+target/
+.git/
+.github/
+.idea/
+*.iml
+.claude/
+.vscode/
+openspec/
+*.md

@@ -1,0 +1,32 @@
+# Staging overrides. The base application.yml already reads every value from an env
+# var, so this profile only carries what differs when the service runs behind the
+# box's nginx proxy rather than on a developer's machine.
+spring:
+  datasource:
+    url: ${QUOTES_DB_URL}
+    username: ${QUOTES_DB_USER}
+    password: ${QUOTES_DB_PASSWORD}
+
+server:
+  # nginx terminates TLS and proxies in; without this Spring builds redirect and
+  # location URLs from the container's own host:port instead of the public one.
+  forward-headers-strategy: framework
+
+quotes:
+  cors:
+    # The CRM UI's Quotes screens are the only browser caller. Comes from the shared
+    # env file; the fallback is the staging host so an empty var never leaves an
+    # allow-list that rejects the real UI.
+    allowed-origins: ${QUOTES_CORS_ORIGINS:https://crm-staging.officekind.com}
+
+# One JSON object per line on the console, MDC fields promoted to top level — the
+# same shape ok-books and ok-crm emit, so the box's logs read uniformly.
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    root: INFO
+    com.officekind.quotes: INFO
+    org.springframework.web: INFO
+    org.springframework.security: WARN

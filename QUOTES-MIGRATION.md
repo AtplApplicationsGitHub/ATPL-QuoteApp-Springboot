@@ -107,8 +107,10 @@ added over time.
       `/actuator/health`, `/v3/api-docs/**`, `/swagger-ui/**`. A token with no `tenantId` claim is
       refused rather than authenticated — everything here is tenant-scoped, so there is nothing
       such a caller could be allowed to do
-- [ ] `GatewayHeaderAuthFilter` and `TenantRlsInterceptor` — the interceptor goes in with the RLS
-      policies, not before them
+- [x] The RLS stamp goes in with the policies, not before them. **Not** a `TenantRlsInterceptor`
+      though: see *Row level security, and why it is not an interceptor*
+- [ ] `GatewayHeaderAuthFilter`, for calls that arrive through the platform gateway rather than
+      with a user's token
 - [x] No login endpoint. Every token comes from platform-service
 - [x] `GlobalExceptionHandler` and the `ApiResponse` envelope from `adventsys-platform-core`, so
       error shapes match CRM and Books. Every endpoint answers `{data, success, timestamp}` or
@@ -120,11 +122,12 @@ added over time.
 ### 3. Tenant isolation
 
 - [x] `quotes` schema; `tenant_id` on every table, backfilled then `NOT NULL`
-- [ ] Row-level security policies on every table, matching the platform's
-      `current_setting('app.current_tenant_id', true)` pattern
+- [x] Row-level security policies on every table, matching the platform's
+      `current_setting('app.current_tenant_id', true)` pattern — enabled **and forced**, V6
 - [ ] Every repository method tenant-scoped; every service reading `TenantContext`
 - [ ] A test proving one tenant cannot read another's quote by id. Verified by hand against a
-      running service (see *What has actually been run*), not yet pinned down by a test
+      running service and against the database directly (see *What has actually been run*), not yet
+      pinned down by a test in the suite
 
 ### 4. Drop the duplicated masters
 
@@ -192,6 +195,89 @@ entities, not written by hand — so the "a fresh database does not work yet" ca
 tenant-A token lists only A's two; the tenant-B token lists only B's one; a third tenant sees an
 empty list. Tenant B asking for A's quote by reference gets a 404, not a 403 — the row is not
 hidden from them, it does not exist for them.
+
+### Row level security, and why it is not an interceptor
+
+V2 said RLS would come "with the interceptor". V6 is the policies, and the stamp arrives with them
+— but not as an interceptor, because that design does not work.
+
+**The obvious implementation is broken.** A `HandlerInterceptor` running
+`SET app.current_tenant_id` through a JdbcTemplate in `preHandle` borrows a connection, sets the
+session variable on it, and returns it to the pool. The JPA transaction that follows is free to
+pick a *different* connection, one that never got the SET. HikariCP's per-thread affinity means the
+same thread usually gets its connection straight back, so it passes every single-threaded test.
+crm-api shipped exactly that and measured five of eight concurrent requests running their
+transaction against a connection carrying another tenant's value. `TenantAwareDataSource` stamps on
+connection acquisition instead, which is the only point that can honestly promise the setting is
+true when the query runs. Ported from crm-api, including the reasoning.
+
+Every acquisition is stamped, not only the tenant-scoped ones: a pooled connection keeps its
+session variable, so skipping the stamp would leave the previous request's tenant in place. With no
+tenant in context the value is stamped empty, which is the branch the policies permit — that is
+what lets Flyway run, V6 itself included.
+
+**One deliberate difference from crm-api's version,** which treats a tenant id that is not a UUID
+as no tenant at all. Here that would be a silent hole: an empty stamp lands on the permissive
+branch, so a tenant whose id did not parse would get no database-level isolation while appearing to
+work. The id is stamped as it stands — it is bound as a parameter, so nothing reaches the SQL text,
+and it arrives from a signature this service verified.
+
+#### The two ways RLS is silently inert, both of which were met
+
+RLS does not fail loudly. It gets configured, reports itself as enabled, and does nothing, while
+every query keeps returning the right rows because the repositories filter by tenant anyway.
+
+1. **The table's owner is exempt** unless `FORCE ROW LEVEL SECURITY` is also set, and this
+   application owns its tables — the same database user backs the datasource and Flyway. crm-api
+   ran with RLS enabled and unenforced from V1 to V12 for precisely this reason. V6 therefore does
+   `ENABLE`, the policy, and `FORCE` in one loop; splitting them would reproduce a bug whose whole
+   character is that it looks like it works.
+2. **The connecting role bypasses it.** A superuser, or any role with `BYPASSRLS`, ignores every
+   policy, and FORCE does not apply to it. **This is what the first test run hit.** With all eight
+   tables enabled, forced and holding a policy, tenant A still read tenant B's row — because the
+   Postgres container's default user is a superuser. Nothing in the configuration was wrong and
+   nothing said a thing.
+
+That second one is why `RlsEnforcementCheck` exists: at startup it asks whether the connecting role
+can be subject to policies at all, and whether every tenant-scoped table has an enforced one. It
+warns rather than refuses to start, because a local database is usually the container's superuser
+and making that fatal would mean either a service nobody can run locally or a flag everybody sets
+and forgets. Both branches were confirmed to fire — the warning as the superuser, the clean line as
+the owner role.
+
+#### What the database refuses, verified directly
+
+As a role created `NOSUPERUSER NOBYPASSRLS` that owns the schema, with
+`app.current_tenant_id` set and **no tenant filter in the SQL at all**:
+
+| | |
+|---|---|
+| `SELECT` as tenant A | only A's rows |
+| `SELECT` as tenant B | only B's rows |
+| A reading B's row by primary key | 0 rows |
+| A inserting a row with B's `tenant_id` | `ERROR: new row violates row-level security policy` |
+| A updating B's row | 0 rows |
+| A deleting B's row | 0 rows |
+| A moving its own row to tenant B | `ERROR: new row violates row-level security policy` |
+| A inserting its own row | accepted |
+| any of the above with no tenant set | all rows — the migration hatch |
+
+Writes are covered without a `WITH CHECK` clause: PostgreSQL reuses the `USING` expression for it,
+which makes a cross-tenant `INSERT` or `UPDATE` an error rather than a silent write.
+
+#### Through the application
+
+Running as the non-superuser owner, with RLS genuinely enforced: every endpoint still answers —
+reads, writes, the approval flow and the Books hand-off — and tenant A's list holds nine quotes
+while tenant B's holds one.
+
+Then the case the interceptor design fails: **60 concurrent requests alternating between two
+tenants, each checked for exactly its own row count. No mismatches.** The same run with a
+deliberately wrong expected count reported 30, so the check can detect a failure and the clean run
+meant something.
+
+The hatch is still a hatch. Any future code that reaches the database with no tenant in context
+sees every tenant's rows — worth remembering when the first background job is added.
 
 ### The hand-off to Books
 

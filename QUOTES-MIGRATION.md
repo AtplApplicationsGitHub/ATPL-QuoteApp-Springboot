@@ -139,13 +139,14 @@ added over time.
 ### 5. CRM and Books integration
 
 - [ ] `opportunityId` on the quote; list quotes by it
-- [ ] `BooksClient` calling `POST /api/v1/books/sales-orders/from-quote` with the quote header **and
+- [x] `BooksClient` calling `POST /api/v1/books/sales-orders/from-quote` with the quote header **and
       its lines** (`quoteLineId`, `itemId` where known, description, quantity, unitPrice,
       discountPercent — and no tax fields; their absence is the contract)
-- [ ] Accept returns the created order number and the lines Books left incomplete, so the CRM can
+- [x] Accept returns the created order number and the lines Books left incomplete, so the CRM can
       tell the salesperson the order needs finance
-- [ ] A failed hand-off leaves the quote accepted and un-ordered, visibly. Never a silent success
-- [ ] Refuse acceptance of a quote past `validUntil`, or require an explicit override
+- [x] A failed hand-off leaves the quote accepted and un-ordered, visibly. Never a silent success
+- [x] Refuse acceptance of a quote past `validUntil`, or require an explicit override. `valid_until`
+      is new in V5; null means it does not expire, which is what every existing row says
 
 ### 6. Register as a plugin
 
@@ -191,6 +192,64 @@ entities, not written by hand — so the "a fresh database does not work yet" ca
 tenant-A token lists only A's two; the tenant-B token lists only B's one; a third tenant sees an
 empty list. Tenant B asking for A's quote by reference gets a 404, not a 403 — the row is not
 hidden from them, it does not exist for them.
+
+### The hand-off to Books
+
+`POST /api/v1/books/sales-orders/from-quote` does not exist yet — it is specified in
+officekind-books `add-quote-to-sales-order` and unbuilt. So this side was verified against a stub
+that implements Books' `QuoteWebhookGuard` verification exactly, byte for byte, which is the part
+of the contract that can disagree.
+
+**What acceptance does.** `PUT /api/quotes/{id}/accept` records the acceptance, commits, and then
+asks Books for the order. Committing first is the whole design: in one transaction a Books failure
+would roll back the acceptance, so a customer who said yes — and was told so — would find the quote
+unaccepted the next morning. It would also hold a database connection open for the length of an
+HTTP call to another service. The cost is the state this is built around, a quote that is accepted
+and not ordered, which is a real state of the world rather than a bug.
+
+Refused: a quote already accepted (the one-way door), one that was rejected, one still waiting for
+approval — accepting that would commit the tenant to a discount its own approver has not agreed to —
+and one past `valid_until`.
+
+**A quote in DRAFT can be accepted, and that is a judgement call worth flagging.** There is no
+"sent to the customer" state in this model, so there is nothing to check that a draft was ever
+shown to anyone. Requiring APPROVED instead would stop any tenant that does not use the approval
+step from accepting anything at all, which is worse. When a sent/issued state exists, accept should
+require it.
+
+**A failed hand-off is visible, and retrying it is a person's decision.** Nothing retries
+automatically: a client that quietly re-sent a call which may already have created an order is how
+a customer ends up with two. `POST /api/quotes/{id}/order` is the deliberate retry.
+
+| what Books said | handoff status | what the person is told |
+|---|---|---|
+| 201 with an order number | `SENT` | "Order SO-… created" |
+| 201, some lines without tax | `SENT` | "Order SO-… created, but 1 line(s) need a tax group before it can be confirmed: …" |
+| 409, quantity already ordered | `ALREADY_ORDERED` | the order exists and this service has no number for it; retry is refused, because it can only conflict again |
+| 500, or unreachable, or no order number in the reply | `FAILED` | why, and that the order can be created once that is resolved |
+
+`ALREADY_ORDERED` is deliberately not `FAILED`. `FAILED` means "try again"; this one means someone
+has to find the order in Books and reconcile, and it is logged at ERROR because an order exists
+that this service cannot name.
+
+Accept answers 200 in every one of those rows, because the acceptance is the operation and it
+succeeded. The envelope's `message` carries the warning and the quote carries
+`booksHandoffStatus`. A response that looked like a clean success while no order existed is the one
+outcome this must never produce.
+
+**What the stub proved.** Signing covers what it should: with a correct signature, altering a unit
+price, a quantity, the line list or the tenant id in the body afterwards is rejected 401, as is a
+400-second-old timestamp and the same body signed with the wrong secret. The untouched request
+verifies. The request also carries no tax fields at all, which the stub asserts.
+
+One defect found by running it, and it is the worst available shape: the first successful hand-off
+answered **500 after the order had been created in Books**. `open-in-view` is off, correctly, so the
+quote returned from the transaction was detached by the time Jackson serialised it and the lazy
+`quoteDetails` collection threw. The order existed and the caller was told the request failed.
+Collections are now initialised inside the transaction that returns them.
+
+Flyway also refused to start once, mid-session, with a checksum mismatch on V5 — because V5 had
+been edited after being applied. That is validation working, and worth knowing it is on.
 
 ### The envelope, and what registering one handler broke
 
@@ -289,10 +348,10 @@ amount of reading finds those.
 
 ```
 POST /api/v1/books/sales-orders/from-quote
-X-Webhook-Token: <per-tenant token>
+X-Webhook-Timestamp: <epoch seconds>
+X-Webhook-Signature: <hex HMAC-SHA256(tenantKey, timestamp + "\n" + signedPayload)>
 
-header: quoteId, quoteNumber, tenantId, customerAccountId, currency,
-        notes, terms, paymentTermsDays, expectedDate
+header: quoteId, quoteNumber, tenantId, customerAccountId, currency, expectedDate, notes
 lines[]: quoteLineId, itemId?, description, quantity, unitPrice, discountPercent
 
 → 201  the created DRAFT sales order, its orderNumber, and incompleteLines[]
@@ -301,6 +360,43 @@ lines[]: quoteLineId, itemId?, description, quantity, unitPrice, discountPercent
 
 Books determines tax, place of supply and supply type itself and ignores any tax figure sent. See
 `add-quote-to-sales-order` in officekind-books.
+
+**Correction to an earlier version of this document,** which said the call carries
+`X-Webhook-Token: <per-tenant token>`. It does not. Books' `QuoteWebhookGuard` — which already
+exists, and which the new endpoint should reuse — verifies a signature, not a bearer token:
+
+- the tenant key is `HMAC-SHA256(masterSecret, "quote-webhook|" + tenantId)`, derived independently
+  on each side, so the master secret never travels and a key issued for one tenant is useless
+  against another;
+- the signature is `HMAC-SHA256(tenantKey, timestamp + "\n" + signedPayload)`, hex, with epoch
+  seconds in `X-Webhook-Timestamp`;
+- Books rejects a timestamp more than 300 seconds from its own clock.
+
+`signedPayload` is where the two sides must agree exactly. Books' existing webhook signs four
+header fields; this one **also signs the lines**, because they carry the money — without them a
+body altered in transit could change a quantity or a unit price and still verify. The form, which
+the Books side has to build identically:
+
+```
+tenantId 
+ quoteId 
+ quoteNumber 
+ customerAccountId 
+ <lineCount>
+then, per line in request order:
+  
+ quoteLineId | quantity | unitPrice | discountPercent
+```
+
+Every number is `setScale(4, HALF_UP).toPlainString()` and a null reads as `0.0000`. That is the
+pedantic part and it is deliberate: `BigDecimal.toString()` renders the same value as `1.5` or
+`1.50` depending on where it came from, and a canonical form that disagrees on one digit fails as a
+401 that looks exactly like a wrong secret.
+
+The alternative worth knowing about is signing the raw request body, the way Stripe and GitHub do,
+which removes the canonicalisation problem entirely. It is the better design and was not chosen
+here only because it needs the Books side to read the unparsed body, which could not be changed or
+tested from this repository.
 
 ## Ports
 

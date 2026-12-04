@@ -51,6 +51,10 @@ platform:
 books:
   service:
     url: ${BOOKS_SERVICE_URL:http://localhost:8100}
+  # The master secret the per-tenant hand-off signatures are derived from. Must match Books'
+  # QUOTE_WEBHOOK_SECRET byte for byte; each side derives the tenant key from it independently, so
+  # a mismatch shows up as a 401 on the first accepted quote. No default on purpose.
+  quote-webhook-secret: ${QUOTE_WEBHOOK_SECRET:}
 
 app:
   jwt:

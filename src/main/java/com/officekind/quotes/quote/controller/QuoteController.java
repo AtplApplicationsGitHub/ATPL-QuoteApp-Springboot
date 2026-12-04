@@ -11,6 +11,7 @@ import com.officekind.quotes.quote.entity.QuoteDetail;
 import com.officekind.quotes.quote.entity.QuoteHeader;
 import com.officekind.quotes.quote.entity.QuoteTermsCondition;
 import com.officekind.quotes.quote.repository.QuoteHeaderRepository;
+import com.officekind.quotes.quote.service.QuoteOrderService;
 import com.officekind.quotes.quote.service.QuoteService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -58,19 +59,22 @@ public class QuoteController {
     private final PlatformClient platformClient;
     private final QuotesProperties quotesProperties;
     private final SecurityHelper securityHelper;
+    private final QuoteOrderService quoteOrderService;
 
     public QuoteController(QuoteService quoteService,
                            QuoteHeaderRepository quoteHeaderRepository,
                            BrevoEmailService brevoEmailService,
                            PlatformClient platformClient,
                            QuotesProperties quotesProperties,
-                           SecurityHelper securityHelper) {
+                           SecurityHelper securityHelper,
+                           QuoteOrderService quoteOrderService) {
         this.quoteService           = quoteService;
         this.quoteHeaderRepository  = quoteHeaderRepository;
         this.brevoEmailService      = brevoEmailService;
         this.platformClient         = platformClient;
         this.quotesProperties       = quotesProperties;
         this.securityHelper         = securityHelper;
+        this.quoteOrderService      = quoteOrderService;
     }
 
     @GetMapping
@@ -202,6 +206,54 @@ public class QuoteController {
                 "<strong style='color:red'>rejected</strong>",
                 reason);
         return ResponseEntity.ok(ApiResponse.ok(quote));
+    }
+
+    /**
+     * The customer has agreed. Records the acceptance, then asks Books for the sales order.
+     *
+     * <p>Deliberately not @Transactional. {@link QuoteOrderService} commits the acceptance before
+     * it calls Books, so a Books that is down cannot undo a yes the customer has already given.
+     *
+     * <p>Answers 200 either way, because the acceptance is the operation and it succeeded. When the
+     * hand-off did not, the envelope's message says so and the quote carries
+     * {@code booksHandoffStatus: FAILED} with the reason — a response that looked like a clean
+     * success while no order existed is the one outcome this must never produce.
+     */
+    @PutMapping("/{id}/accept")
+    public ResponseEntity<ApiResponse<QuoteHeader>> acceptQuote(@PathVariable UUID id) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
+        return ResponseEntity.ok(describe(quoteOrderService.accept(id, tenantId, userId)));
+    }
+
+    /**
+     * Tries the hand-off again for a quote that is accepted but never reached Books.
+     *
+     * <p>A person's decision, never automatic. Books refuses a second order for a quantity already
+     * ordered, so a replay after a success this service failed to record comes back as a conflict
+     * naming the existing order rather than as a duplicate.
+     */
+    @PostMapping("/{id}/order")
+    public ResponseEntity<ApiResponse<QuoteHeader>> sendToBooks(@PathVariable UUID id) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
+        return ResponseEntity.ok(describe(quoteOrderService.retryHandOff(id, tenantId, userId)));
+    }
+
+    /** Turns the outcome into an envelope whose message a salesperson can act on. */
+    private static ApiResponse<QuoteHeader> describe(QuoteOrderService.Outcome outcome) {
+        if (!outcome.ordered()) {
+            return ApiResponse.ok(outcome.quote(),
+                    "Quote accepted, but the order was not created: " + outcome.handoffError());
+        }
+        String orderNumber = outcome.quote().getBooksOrderNumber();
+        if (!outcome.incompleteLines().isEmpty()) {
+            return ApiResponse.ok(outcome.quote(),
+                    "Order " + orderNumber + " created, but " + outcome.incompleteLines().size()
+                            + " line(s) need a tax group before it can be confirmed: "
+                            + String.join("; ", outcome.incompleteLines()));
+        }
+        return ApiResponse.ok(outcome.quote(), "Order " + orderNumber + " created");
     }
 
     @DeleteMapping("/{id}")

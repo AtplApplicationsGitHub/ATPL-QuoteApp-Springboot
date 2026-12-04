@@ -97,6 +97,45 @@ public class QuoteHeader {
     @Column(name = "total_value", precision = 15, scale = 2)
     private BigDecimal totalValue;
 
+    /** After this date the quote may not be accepted. Null means it does not expire. */
+    @Column(name = "valid_until")
+    private LocalDate validUntil;
+
+    // ── Acceptance, and the hand-off to Books ──────────────────────────────
+    //
+    // Acceptance is a one-way door: the customer has agreed, and from here Books owns what happens
+    // next. The hand-off state is kept apart from it because the two really can disagree — a quote
+    // can be accepted and not yet ordered, and that has to be visible rather than guessed at from a
+    // missing order number.
+
+    @Column(name = "accepted_at")
+    private LocalDateTime acceptedAt;
+
+    @Column(name = "accepted_by")
+    private UUID acceptedBy;
+
+    /** The sales order Books created. Null until the hand-off succeeds. */
+    @Column(name = "books_order_id")
+    private UUID booksOrderId;
+
+    @Column(name = "books_order_number", length = 50)
+    private String booksOrderNumber;
+
+    @Column(name = "books_ordered_at")
+    private LocalDateTime booksOrderedAt;
+
+    /** How many order lines Books could not determine tax for; the order needs finance. */
+    @Column(name = "books_incomplete_lines")
+    private Integer booksIncompleteLines;
+
+    /** NOT_SENT, SENT or FAILED. */
+    @Column(name = "books_handoff_status", length = 20, nullable = false)
+    private String booksHandoffStatus = "NOT_SENT";
+
+    /** Why the last attempt failed, for the salesperson to read. Cleared on success. */
+    @Column(name = "books_handoff_error", length = 500)
+    private String booksHandoffError;
+
     // Audit fields
     @Column(name = "created_by")                       // ✅ removed columnDefinition = "UUID"
     private UUID createdBy;

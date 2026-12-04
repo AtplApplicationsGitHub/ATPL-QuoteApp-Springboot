@@ -3,6 +3,9 @@ package com.officekind.quotes.books;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.officekind.quotes.config.BooksProperties;
+import com.officekind.quotes.plugin.PluginCallSigner;
+import com.officekind.quotes.plugin.PluginSecretStore;
+import com.officekind.quotes.plugin.PluginSecretUnavailableException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -15,9 +18,11 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -40,19 +45,38 @@ public class BooksClient {
     /** Books' own name for the conflict it raises when a quote's quantity is already ordered. */
     private static final String ALREADY_ORDERED = "QUOTE_ALREADY_ORDERED";
 
+    /**
+     * Platform's name for a signature made with a key it has since retired.
+     *
+     * <p>The one refusal worth retrying. A rotation is not announced to the plugin, so a long-lived
+     * process keeps signing with the key it fetched until a call comes back like this; the held
+     * secret is then known-stale, and one re-fetch fixes it. Any other 401 means the credentials
+     * or the canonical string are wrong, and retrying would just fail twice.
+     */
+    private static final String UNKNOWN_KEY = "UNKNOWN_KEY";
+
+    /** Books' name for "this server now requires registry signing" (its verify-mode is registry). */
+    private static final String SIGNATURE_REQUIRED = "PLUGIN_SIGNATURE_REQUIRED";
+
     private final RestTemplate restTemplate;
     private final ObjectMapper objectMapper;
     private final QuoteWebhookSigner signer;
     private final BooksProperties booksProperties;
+    private final PluginCallSigner pluginSigner;
+    private final PluginSecretStore secrets;
 
     public BooksClient(RestTemplate restTemplate,
                        ObjectMapper objectMapper,
                        QuoteWebhookSigner signer,
-                       BooksProperties booksProperties) {
+                       BooksProperties booksProperties,
+                       PluginCallSigner pluginSigner,
+                       PluginSecretStore secrets) {
         this.restTemplate = restTemplate;
         this.objectMapper = objectMapper;
         this.signer = signer;
         this.booksProperties = booksProperties;
+        this.pluginSigner = pluginSigner;
+        this.secrets = secrets;
     }
 
     /**
@@ -69,18 +93,39 @@ public class BooksClient {
             throw new BooksHandoffException("This quote has no lines, so there is nothing to order", false);
         }
 
-        String url = booksProperties.getService().getUrl() + "/api/v1/books/sales-orders/from-quote";
+        String tenantId = canonicalTenantId(request.getTenantId());
         String body = serialize(request);
-        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+
+        // The bytes that will be sent, hashed into the v2 signature. Serialised once and reused:
+        // signing one rendering of this object and sending another is the whole failure mode.
+        byte[] rawBody = body.getBytes(StandardCharsets.UTF_8);
+
+        try {
+            return send(request, tenantId, body, rawBody, false);
+        } catch (RotatedKeyException e) {
+            // The one refusal worth a second attempt, and exactly once: the key we held has been
+            // retired, so a freshly fetched one should work. A loop here would hammer Platform on
+            // a genuinely wrong secret.
+            log.info("Books refused the hand-off for quote {} with {}; re-fetching this tenant's "
+                    + "signing secret and trying once more", request.getQuoteNumber(), UNKNOWN_KEY);
+            secrets.forget(tenantId);
+            return send(request, tenantId, body, rawBody, true);
+        }
+    }
+
+    /**
+     * One attempt at the call.
+     *
+     * @param retrying true on the second attempt, so a rotated key cannot send us round again
+     */
+    private BooksOrderResult send(BooksOrderRequest request, String tenantId, String body,
+                                  byte[] rawBody, boolean retrying) {
+        String path = "/api/v1/books/sales-orders/from-quote";
+        String url = booksProperties.getService().getUrl() + path;
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set("X-Webhook-Timestamp", timestamp);
-        headers.set("X-Webhook-Signature", signer.sign(
-                booksProperties.getQuoteWebhookSecret(),
-                canonicalTenantId(request.getTenantId()),
-                timestamp,
-                request.signedPayload()));
+        headers.putAll(authHeaders(request, tenantId, path, rawBody));
 
         try {
             ResponseEntity<String> response = restTemplate.exchange(
@@ -92,13 +137,7 @@ public class BooksClient {
                     message != null ? message : "Books has already created an order for this quote",
                     isAlreadyOrdered(e.getResponseBodyAsString()));
         } catch (HttpClientErrorException.Unauthorized e) {
-            // Almost always the shared secret or a clock: Books allows five minutes of skew.
-            log.error("Books rejected the hand-off signature for quote {}. Check that "
-                    + "books.quote-webhook-secret matches Books' QUOTE_WEBHOOK_SECRET and that the "
-                    + "two hosts' clocks agree to within five minutes.", request.getQuoteNumber());
-            throw new BooksHandoffException(
-                    "Books would not accept this service's credentials. An administrator needs to "
-                            + "check the shared secret between OK Quotes and Books.", false);
+            throw unauthorized(e, request, retrying);
         } catch (HttpClientErrorException e) {
             String message = messageFrom(e.getResponseBodyAsString());
             log.warn("Books refused the hand-off for quote {}: {} {}",
@@ -117,6 +156,105 @@ public class BooksClient {
             throw new BooksHandoffException(
                     "Books failed while creating the order. The quote is accepted; the order can be "
                             + "created once that is resolved.", e);
+        }
+    }
+
+    /** Signals the one 401 worth retrying, so {@code createSalesOrder} can re-fetch and try again. */
+    private static final class RotatedKeyException extends RuntimeException {
+        RotatedKeyException() {
+            super(null, null, false, false);
+        }
+    }
+
+    /**
+     * Which credentials go on the call: the registry's v2 signature where this deployment is a
+     * registered plugin, the shared-secret v1 signature otherwise.
+     *
+     * <p>Not a mode anyone sets. Signing v2 requires a per-tenant secret, and the only way to hold
+     * one is to fetch it with the registry credentials — so the configuration decides, and a flag
+     * could only ever contradict it. Choosing v1 here is not a downgrade: Books decides what it
+     * accepts, and its {@code verify-mode} is what gates the call.
+     *
+     * <p>A tenant with no enabled install falls back to v1 rather than failing. During the
+     * cross-over that is the normal state for every tenant that has not installed the plugin yet,
+     * and refusing them would break working hand-offs to buy nothing — Books refuses them itself
+     * once its mode is {@code registry}, which is where that decision belongs.
+     */
+    private HttpHeaders authHeaders(BooksOrderRequest request, String tenantId, String path,
+                                    byte[] rawBody) {
+        if (pluginSigner.canSignV2()) {
+            try {
+                Optional<HttpHeaders> signed = pluginSigner.sign(tenantId, "POST", path, rawBody);
+                if (signed.isPresent()) {
+                    return signed.get();
+                }
+                log.info("Tenant {} has no enabled install of the quotes plugin; signing the "
+                        + "hand-off with the shared secret instead", tenantId);
+            } catch (PluginSecretUnavailableException e) {
+                // Retriable, and said as such: the quote stays accepted and un-ordered rather than
+                // being marked permanently failed because Platform was briefly away.
+                log.warn("Could not sign the hand-off for quote {} as a registry plugin: {}",
+                        request.getQuoteNumber(), e.getMessage());
+                throw new BooksHandoffException(
+                        "The order could not be created because this service could not get its "
+                                + "signing credentials. The quote is accepted; try again shortly.", e);
+            }
+        }
+        return legacyHeaders(request, tenantId);
+    }
+
+    /** The v1 per-tenant signature, which Books verifies while its verify-mode allows it. */
+    private HttpHeaders legacyHeaders(BooksOrderRequest request, String tenantId) {
+        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Webhook-Timestamp", timestamp);
+        headers.set("X-Webhook-Signature", signer.sign(
+                booksProperties.getQuoteWebhookSecret(), tenantId, timestamp, request.signedPayload()));
+        return headers;
+    }
+
+    /**
+     * A 401 from Books, read for the one case worth retrying.
+     *
+     * <p>{@code UNKNOWN_KEY} means the secret this process holds was rotated and retired while it
+     * held it — a rotation is not announced to the plugin, so the first sign of it is this. Every
+     * other 401 means the credentials or the canonical string are wrong, and a second attempt would
+     * fail the same way.
+     */
+    private RuntimeException unauthorized(HttpClientErrorException.Unauthorized e,
+                                          BooksOrderRequest request, boolean retrying) {
+        String code = codeFrom(e.getResponseBodyAsString());
+        if (!retrying && UNKNOWN_KEY.equals(code)) {
+            return new RotatedKeyException();
+        }
+        if (SIGNATURE_REQUIRED.equals(code)) {
+            log.error("Books now requires plugin registry signatures, but this service is signing "
+                    + "with the shared secret. Set plugin.platform-url, plugin.token-uri and "
+                    + "plugin.client-secret, and make sure this tenant has installed '{}'.",
+                    "ok-quotes");
+            return new BooksHandoffException(
+                    "Books no longer accepts this service's credentials. An administrator needs to "
+                            + "finish setting up the quotes plugin.", false);
+        }
+        log.error("Books rejected the hand-off signature for quote {} ({}). If signing with the "
+                        + "shared secret, check books.quote-webhook-secret against Books' "
+                        + "QUOTE_WEBHOOK_SECRET and that the two hosts' clocks agree to within five "
+                        + "minutes.", request.getQuoteNumber(), code == null ? "no code" : code);
+        return new BooksHandoffException(
+                "Books would not accept this service's credentials. An administrator needs to "
+                        + "check how OK Quotes authenticates to Books.", false);
+    }
+
+    /** The machine-readable code out of a Books error body, if there is one. */
+    private String codeFrom(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode error = objectMapper.readTree(responseBody).get("error");
+            return error == null ? null : text(error, "code");
+        } catch (Exception ex) {
+            return null;
         }
     }
 

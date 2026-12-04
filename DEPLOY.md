@@ -41,28 +41,62 @@ One role, which owns the database. Unlike Books there is no separate non-owner a
 `FORCE ROW LEVEL SECURITY`, which makes the policies apply to the owner too, so the usual reason
 to split datasource and Flyway users does not apply.
 
-```sh
-# Generate a password and keep it — it goes in .env.staging in step 2.
-QPW=$(openssl rand -base64 24 | tr -d '/+=' | head -c 24); echo "$QPW"
+There is **no `postgres` role** on this server. The container was created with
+`POSTGRES_USER: ${BOOKS_DB_USER}`, so the superuser is whatever that env var holds — `psql -U
+postgres` fails with `role "postgres" does not exist`. (A `postgres` *database* exists, which makes
+the mistake look like a connection problem rather than a wrong user.)
 
-docker exec -i ok-postgres psql -U postgres <<SQL
+```sh
+SU=$(grep -m1 '^BOOKS_DB_USER=' /opt/officekind/.env.staging | cut -d= -f2-)
+
+# Alphanumeric only, so single-quoting in SQL and in the env file is unambiguous.
+QPW=$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 32)
+
+docker exec -i ok-postgres psql -U "$SU" -d officekind_books -v ON_ERROR_STOP=1 <<SQL
 CREATE ROLE okquotes LOGIN PASSWORD '$QPW';
+SQL
+docker exec -i ok-postgres psql -U "$SU" -d officekind_books -v ON_ERROR_STOP=1 <<SQL
 CREATE DATABASE okquotes_db OWNER okquotes;
 SQL
 ```
+
+`CREATE DATABASE` cannot run inside a transaction block, which is why it is a second `psql`
+invocation rather than two statements in one heredoc.
 
 Flyway creates the `quotes` schema itself (`spring.flyway.schemas: quotes`) as the owning role, so
 nothing else needs granting. An empty database runs `V1`–`V6` in order; `baseline-on-migrate` is
 for the other case, a database that already holds the pre-Flyway tables.
 
-Then add quotes to the backup rota — `/opt/officekind/backup-postgres.sh` carries one row per
-database:
+Then add quotes to the backup rota. This is **two** edits, not one: the script carries the row,
+but `ok-backup` passes credentials through an explicit `environment:` allow-list, so a row naming
+env vars the container cannot see would only ever log `SKIP quotes`.
+
+In `/opt/officekind/backup-postgres.sh`, after the `keycloak` row:
 
 ```
 quotes    5434 okquotes_db       QUOTES_DB_USER       QUOTES_DB_PASSWORD
 ```
 
-and restart `ok-backup` so it picks the new row up.
+In `/opt/officekind/docker-compose.infra.yml`, in `ok-backup`'s `environment:` after
+`KC_DB_PASSWORD`:
+
+```yaml
+      QUOTES_DB_USER: ${QUOTES_DB_USER}
+      QUOTES_DB_PASSWORD: ${QUOTES_DB_PASSWORD}
+```
+
+Then **recreate** rather than restart — a restart keeps the old environment:
+
+```sh
+cd /opt/officekind
+docker compose -f docker-compose.infra.yml --env-file /opt/officekind/.env.staging \
+  up -d --no-deps ok-backup
+docker exec ok-backup printenv QUOTES_DB_USER   # must print okquotes
+```
+
+While you are in that file: the rota covers worklyhub, platform, books and keycloak — **not crm**,
+whose database holds real leads from the officekind.com holding page. Out of scope here, worth
+fixing.
 
 ## 2. Environment
 
@@ -85,12 +119,22 @@ quotes".
 
 ## 3. Deploy
 
+The box authenticates to GitHub with a **per-repo deploy key** and an `~/.ssh/config` host alias
+per repo. A plain `git@github.com:` clone uses the default key, which is scoped to
+adventsys-platform-ui and cannot read this repo. A key was generated for it on 2026-12-04 and
+registered read-only on the repo; the host alias is `github.com-atpl-quoteapp`. Note the repo's
+actual casing: `ATPL-QuoteApp-Springboot`.
+
 ```sh
 cd /opt/officekind
-git clone git@github.com:AtplApplicationsGitHub/atpl-quoteapp-springboot.git ok-quotes
+git clone git@github.com-atpl-quoteapp:AtplApplicationsGitHub/ATPL-QuoteApp-Springboot.git ok-quotes
 cd ok-quotes && git checkout <the merged branch>
 docker compose --env-file /opt/officekind/.env.staging up -d --build
 ```
+
+If the key is ever lost, regenerate it as `~/.ssh/id_ed25519_atpl-quoteapp`, add the matching
+`Host github.com-atpl-quoteapp` block with `IdentitiesOnly yes`, and register the public half as a
+read-only deploy key on the repo.
 
 The build resolves the private `adventsys-platform-core:1.6.0` from GitHub Packages using
 `GITHUB_PAT` as a build arg, read through `ci/maven-settings.xml`. Both live only in the discarded
@@ -121,21 +165,44 @@ docker exec ok-postgres psql -U okquotes -d okquotes_db -c \
 Both flags true on all eight tenant-scoped tables. `relforcerowsecurity = f` means RLS is enabled
 and completely unenforced for the owning role, which is the failure mode that looks like it works.
 
-## 5. The hand-off
+## 5. The hand-off does not work yet, and this is why
 
-The end-to-end journey — deal → quote → terms → submit → approve → accept → an order number back
-in the CRM — cannot be driven from a UI yet. What can be checked is that the two sides agree on
-the signature, which is where a mismatch would surface:
+Deploying this service is not enough to make a quote become a sales order. **Books does not have
+the endpoint.** Checked on 2026-12-04 against the running `ok-books` (staging, `d3595301`):
 
-```sh
-docker logs ok-quotes 2>&1 | grep -i "signing scheme\|quote-webhook"
+```
+POST /api/v1/books/sales-orders/from-quote        -> 403
+POST /api/v1/books/definitely-not-a-path          -> 403
 ```
 
-The startup line reports which scheme it will sign with. It must say the shared-secret (v1) path,
-not the registry path: `plugin.*` is deliberately unconfigured, and Books runs
-`BOOKS_PLUGIN_VERIFY_MODE=legacy` by default. See the decision note in `QUOTES-MIGRATION.md`.
+The same 403 for a path that cannot exist is the tell: it is Spring Security's blanket deny for an
+unmatched route, not a signature refusal. The deployed Books has only the old
+`/api/v1/books/quotes/convert-to-invoice`. The new endpoint is **books PR #516**, unmerged.
 
-A genuine hand-off needs an accepted quote, so it waits for the UI.
+So the order is fixed, the way crm-api must deploy before crm-ui:
+
+1. books #515 (`platform-core 1.6.0`) and #516 (`from-quote`) merge to `staging`.
+2. `ok-books` redeploys. `BOOKS_PLUGIN_VERIFY_MODE` stays unset — its default is `legacy`, which is
+   the shared-secret path this service signs with.
+3. Only then can an accepted quote reach Books.
+
+Until step 2, an accepted quote will fail at the hand-off. Nothing is corrupted by that — the quote
+stays accepted and the hand-off is retriable — but it will not produce an order number.
+
+### What can be checked today
+
+That the deployed build signs the shared-secret (v1) scheme, which it does by construction: the v2
+signer is **not in this branch at all** (it is this repo's PR #2, unmerged), so there is no startup
+line reporting a scheme and no way for it to pick the registry path.
+
+```sh
+docker exec ok-quotes printenv PLUGIN_ID   # must be empty
+docker exec ok-books  printenv BOOKS_PLUGIN_VERIFY_MODE   # must be empty -> legacy
+grep -n 'X-Webhook-Signature' /opt/officekind/ok-quotes/src/main/java/com/officekind/quotes/books/BooksClient.java
+```
+
+The end-to-end journey — deal → quote → terms → submit → approve → accept → an order number back in
+the CRM — additionally needs the CRM UI's Quotes screens, which do not exist yet.
 
 ## Rollback
 

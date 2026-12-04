@@ -1,0 +1,48 @@
+# Staging deploy for OK Quotes. Mirrors /opt/officekind/officekind-books/docker-compose.yml:
+# the env file is the shared /opt/officekind/.env.staging, so run compose with
+#   docker compose --env-file /opt/officekind/.env.staging up -d --build
+# from this directory. See DEPLOY.md.
+services:
+  quotes:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        GITHUB_ACTOR: ${GITHUB_ACTOR:-AtplApplicationsGitHub}
+        GITHUB_PAT: ${GITHUB_PAT}
+    image: ok-quotes:latest
+    container_name: ok-quotes
+    restart: unless-stopped
+    # Every other OfficeKind service on the box runs on the host network, which is
+    # what makes localhost:8090 (platform) and localhost:8100 (books) resolve, and
+    # what lets this reach ok-postgres on 127.0.0.1:5434 (published loopback-only).
+    network_mode: host
+    environment:
+      SPRING_PROFILES_ACTIVE: staging
+      QUOTES_DB_URL: ${QUOTES_DB_URL}
+      QUOTES_DB_USER: ${QUOTES_DB_USER}
+      QUOTES_DB_PASSWORD: ${QUOTES_DB_PASSWORD}
+      QUOTES_PORT: ${QUOTES_PORT:-8095}
+      # Validated, never minted — the same secret platform-service signs with.
+      JWT_SECRET: ${JWT_SECRET}
+      PLATFORM_SERVICE_URL: ${PLATFORM_SERVICE_URL}
+      BOOKS_SERVICE_URL: ${BOOKS_SERVICE_URL}
+      # Master secret for the per-tenant quote hand-off signature. Already set in
+      # .env.staging and already handed to ok-books, so both sides derive the same
+      # tenant key. A mismatch surfaces as a 401 on the first accepted quote.
+      QUOTE_WEBHOOK_SECRET: ${QUOTE_WEBHOOK_SECRET}
+      # Which platform role is emailed when a quote goes up for approval. The platform's
+      # role set is fixed and none of them means "approves quotes", so this is a choice.
+      QUOTES_APPROVER_ROLE: ${QUOTES_APPROVER_ROLE:-MANAGER}
+      QUOTES_CORS_ORIGINS: ${QUOTES_CORS_ORIGINS}
+      # Quotes names these BREVO_SENDER_*; the shared env file names them BREVO_FROM_*.
+      # Mapped here rather than duplicating the keys in .env.staging.
+      BREVO_API_KEY: ${BREVO_API_KEY}
+      BREVO_SENDER_EMAIL: ${BREVO_FROM_EMAIL}
+      BREVO_SENDER_NAME: ${BREVO_FROM_NAME:-OK Quotes}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${QUOTES_PORT:-8095}/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s

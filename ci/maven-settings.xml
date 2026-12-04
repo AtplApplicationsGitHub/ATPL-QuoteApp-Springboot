@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Maven auth for the <id>github</id> repository in pom.xml, so the private
+  adventsys-platform-core dependency resolves from GitHub Packages during the
+  Docker build stage. Credentials come from build args (GITHUB_ACTOR / GITHUB_PAT),
+  read here as env vars — no secrets are committed. Mirrors Books' ci/maven-settings.xml.
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0">
+  <servers>
+    <server>
+      <id>github</id>
+      <username>${env.GITHUB_ACTOR}</username>
+      <password>${env.GITHUB_PAT}</password>
+    </server>
+  </servers>
+</settings>

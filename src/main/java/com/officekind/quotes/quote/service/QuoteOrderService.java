@@ -149,7 +149,7 @@ public class QuoteOrderService {
         try {
             BooksOrderResult result = booksClient.createSalesOrder(request);
             QuoteHeader saved = record(quoteId, tenantId, userId, result);
-            log.info("Quote {} became Books order {}{}", quote.getQuoteRef(), result.orderNumber(),
+            log.info("Quote {} became Books order {}{}", quote.getQuoteRef(), result.orderId(),
                     result.needsFinance()
                             ? " with " + result.incompleteLines().size() + " line(s) needing finance"
                             : "");
@@ -161,7 +161,7 @@ public class QuoteOrderService {
                 // Books is the system of record for ordered quantity, and it says this is spent.
                 // Loud, because it means an order exists that this service has no number for.
                 log.error("Quote {} is accepted and Books says it is already ordered, but this "
-                        + "service holds no order number for it: {}", quote.getQuoteRef(), e.getMessage());
+                        + "service holds no order reference for it: {}", quote.getQuoteRef(), e.getMessage());
             } else {
                 log.warn("Quote {} is accepted but not ordered: {}", quote.getQuoteRef(), e.getMessage());
             }

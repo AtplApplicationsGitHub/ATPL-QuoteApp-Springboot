@@ -512,23 +512,44 @@ X-Webhook-Signature: <hex HMAC-SHA256(tenantKey, timestamp + "\n" + signedPayloa
 header: quoteId, quoteNumber, tenantId, customerAccountId, currency, expectedDate, notes
 lines[]: quoteLineId, itemId?, description, quantity, unitPrice, discountPercent
 
-→ 201  the created DRAFT sales order, its orderNumber, and incompleteLines[]
+→ 201  { order: <the created DRAFT sales order>, incompleteLines: [<descriptions>] }
 → 409  the quote's quantity is already ordered, naming the existing order
 ```
 
-Books determines tax, place of supply and supply type itself and ignores any tax figure sent. See
-`add-quote-to-sales-order` in officekind-books.
+**There is no order number in that reply, and there should not be.** Books draws a sales order's
+number when the order is *confirmed*, because gap-free numbering cannot spend a number on a draft
+that may be deleted. So `order.orderNumber` is null here and `order.id` is what identifies the
+order — this service stores both and shows the number once it appears. An earlier version of this
+document promised "its orderNumber", and this client was written to treat a missing one as a failed
+hand-off; that would have failed every hand-off there is.
 
-**Correction to an earlier version of this document,** which said the call carries
-`X-Webhook-Token: <per-tenant token>`. It does not. Books' `QuoteWebhookGuard` — which already
-exists, and which the new endpoint should reuse — verifies a signature, not a bearer token:
+Books determines tax, place of supply and supply type itself and ignores any tax figure sent. A
+line whose tax Books cannot resolve is created `incomplete`, which blocks confirmation until
+finance sets a tax group — that is what `incompleteLines` names. See `add-quote-to-sales-order` in
+officekind-books.
+
+**Authentication is not settled, and the two sides do not yet agree.** What this repository sends
+is the per-tenant signature below. What Books' `QuoteWebhookGuard` verifies today is a single
+shared bearer token in `X-Webhook-Token` — a constant-time compare against one
+`QUOTE_WEBHOOK_SECRET`, with no tenant binding and no timestamp. An earlier version of this
+document asserted the opposite, that the guard already verified a signature; it does not, and a
+hand-off made today would be a 401.
+
+Where this lands: the plugin registry (platform `add-plugin-registry`, tasks 4.3–4.4) replaces both
+with v2 signing — `"v2\n" + timestamp + "\n" + tenantId + "\n" + pluginId + "\n" + METHOD +
+"\n" + path + "\n" + hex(SHA-256(rawBody))`, verified by platform-core's `PluginCallGuard`
+against a per-tenant secret the registry issues and rotates. Books gains a `verify-mode` of
+`legacy | both | registry` so the two services can be deployed in either order. Until that is done
+the pair cannot be exercised end to end, whichever of the two shapes is used.
+
+The scheme below is what this client sends now, and is superseded by v2:
 
 - the tenant key is `HMAC-SHA256(masterSecret, "quote-webhook|" + tenantId)`, derived independently
   on each side, so the master secret never travels and a key issued for one tenant is useless
   against another;
 - the signature is `HMAC-SHA256(tenantKey, timestamp + "\n" + signedPayload)`, hex, with epoch
   seconds in `X-Webhook-Timestamp`;
-- Books rejects a timestamp more than 300 seconds from its own clock.
+- a timestamp more than 300 seconds from the verifier's clock is to be rejected.
 
 `signedPayload` is where the two sides must agree exactly. Books' existing webhook signs four
 header fields; this one **also signs the lines**, because they carry the money — without them a

@@ -246,14 +246,18 @@ public class QuoteController {
             return ApiResponse.ok(outcome.quote(),
                     "Quote accepted, but the order was not created: " + outcome.handoffError());
         }
-        String orderNumber = outcome.quote().getBooksOrderNumber();
+        // A draft order has no number until Books confirms it, so the message names the order
+        // only when there is a name to use. "Draft order created" is the honest wording in
+        // between, and the quote page links to the order by id either way.
+        String number = outcome.quote().getBooksOrderNumber();
+        String order = number == null || number.isBlank() ? "Draft order" : "Order " + number;
         if (!outcome.incompleteLines().isEmpty()) {
             return ApiResponse.ok(outcome.quote(),
-                    "Order " + orderNumber + " created, but " + outcome.incompleteLines().size()
+                    order + " created, but " + outcome.incompleteLines().size()
                             + " line(s) need a tax group before it can be confirmed: "
                             + String.join("; ", outcome.incompleteLines()));
         }
-        return ApiResponse.ok(outcome.quote(), "Order " + orderNumber + " created");
+        return ApiResponse.ok(outcome.quote(), order + " created");
     }
 
     @DeleteMapping("/{id}")

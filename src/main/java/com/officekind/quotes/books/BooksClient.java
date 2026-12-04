@@ -149,11 +149,15 @@ public class BooksClient {
     /**
      * Reads the order out of Books' reply, tolerantly.
      *
-     * <p>Deliberately not a typed response class. The Books endpoint is specified and not yet
-     * built, so the exact field names on its side can still move; what matters is that an order
-     * number came back, and that a missing one is a failure rather than a quote marked ordered with
-     * nothing to show. {@code incompleteLines} is read as either strings or objects with a
-     * description, for the same reason.
+     * <p>Deliberately not a typed response class. The exact field names on Books' side can still
+     * move; what matters is that an order came back identified, and that an unidentified one is a
+     * failure rather than a quote marked ordered with nothing to show. {@code incompleteLines} is
+     * read as either strings or objects with a description, for the same reason.
+     *
+     * <p>The <strong>id</strong> is what must be present, not the number. Books draws a sales
+     * order's number when the order is confirmed — gap-free numbering cannot hand one out to a
+     * draft that might be deleted — so the draft this endpoint creates has no number yet, by
+     * design. An earlier version of this client required one and would have failed every hand-off.
      */
     private BooksOrderResult parse(String responseBody, String quoteNumber) {
         if (responseBody == null || responseBody.isBlank()) {
@@ -163,23 +167,21 @@ public class BooksClient {
             JsonNode root = objectMapper.readTree(responseBody);
             JsonNode data = root.has("data") ? root.get("data") : root;
 
-            String orderNumber = text(data, "orderNumber");
-            if (orderNumber == null) {
-                log.warn("Books replied to the hand-off for quote {} without an order number: {}",
+            // Books nests the order under "order" alongside "incompleteLines"; older shapes put the
+            // order's fields at the top of data. Both are read, so the two services can be
+            // deployed in either order.
+            JsonNode order = data.has("order") ? data.get("order") : data;
+
+            UUID orderId = uuid(text(order, "id"), quoteNumber);
+            if (orderId == null) {
+                log.warn("Books replied to the hand-off for quote {} without an order id: {}",
                         quoteNumber, responseBody);
                 throw new BooksHandoffException(
-                        "Books accepted the quote but did not return an order number", false);
+                        "Books accepted the quote but did not say which order it created", false);
             }
 
-            UUID orderId = null;
-            String id = text(data, "id");
-            if (id != null) {
-                try {
-                    orderId = UUID.fromString(id);
-                } catch (IllegalArgumentException e) {
-                    log.warn("Books returned an order id that is not a UUID for quote {}: {}", quoteNumber, id);
-                }
-            }
+            // Null until someone confirms the order in Books. Not an error.
+            String orderNumber = text(order, "orderNumber");
 
             return new BooksOrderResult(orderId, orderNumber, incompleteLines(data));
         } catch (BooksHandoffException e) {
@@ -228,6 +230,18 @@ public class BooksClient {
             return error != null && ALREADY_ORDERED.equals(text(error, "code"));
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    private static UUID uuid(String value, String quoteNumber) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException e) {
+            log.warn("Books returned an order id that is not a UUID for quote {}: {}", quoteNumber, value);
+            return null;
         }
     }
 

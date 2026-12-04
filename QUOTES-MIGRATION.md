@@ -165,9 +165,41 @@ added over time.
 - [ ] OK Quotes refusing requests from a tenant that has not installed it. Hiding a tab is not a
       gate; the service itself should check, the way `AppAccessGuard` does for an app
 
+#### Decided: the direct route, not the registry
+
+The registry work is finished and merged, and is **not** switched on. OK Quotes signs the Books
+hand-off with the shared `QUOTE_WEBHOOK_SECRET` (v1, a per-tenant key derived from it); Books runs
+`BOOKS_PLUGIN_VERIFY_MODE=legacy`, its default. Everything needed for the other path exists —
+platform-service's registry, Books' three-mode verifier, this service's v2 signer — and stays
+dormant because `plugin.*` is unconfigured here.
+
+Both paths need this service deployed, so that cost cancels out and the comparison is only what the
+registry adds on top. What it adds is two more runtime dependencies on the critical path of
+accepting a quote: platform-service to verify the call, and Keycloak to mint the token that fetches
+the tenant secret. Three services where one would do, plus per-tenant install state that can be
+silently wrong, to police a boundary between two first-party services that deploy from the same
+pipeline onto the same box.
+
+The security argument is weaker here than it looks. The master secret sits in
+`/opt/officekind/.env.staging` beside the database passwords; anyone who can read it can reach
+Postgres directly, so it is not the weak link. That inverts the moment a plugin runs outside this
+infrastructure — which is exactly the trigger to switch.
+
+What the shared secret genuinely cannot do is revoke: a holder of the master secret can derive any
+tenant's key, rotation is a coordinated deploy, and an uninstall does not cut access off. That
+matters once there is a second plugin, a third-party plugin, or a tenant who must be able to
+revoke. The first of those three is the signal; the switch is then
+`BOOKS_PLUGIN_VERIFY_MODE=both` plus three env vars here, following `deploy/plugins/CUTOVER.md` in
+adventsys-platform-service. Not a project.
+
+So the last box in workstream 6 stays open on purpose, and tasks 4.5 and 4.6 of
+`add-plugin-registry` are deferred by decision rather than blocked.
+
 ### 7. Deployment
 
-- [ ] Dockerfile and compose on the platform network; port 8095, its own database
+- [x] Dockerfile and compose on the platform network; port 8095, its own database — the
+      Dockerfile could not build before this (no GitHub Packages auth for `adventsys-platform-core`,
+      and `EXPOSE 8080` against a service on 8095). Runbook in `DEPLOY.md`
 - [ ] Staging deploy following the same path as the other OfficeKind services
 - [ ] End-to-end on staging: deal → quote → terms → submit → approve → accept → Books order number
       back in the CRM

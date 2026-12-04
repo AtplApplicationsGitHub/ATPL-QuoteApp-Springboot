@@ -153,12 +153,17 @@ added over time.
 
 ### 6. Register as a plugin
 
-- [ ] Register in `platform.marketplace_plugins` with `plugin_key` `ok-quotes` and
+- [x] Register in `platform.marketplace_plugins` with `plugin_key` `ok-quotes` and
       `supported_apps` **including `crm`** — the old plan had `["books","worklyhub"]`, which would
-      hide it from the app that hosts it
-- [ ] `required_scopes`: read parties, write quotes
-- [ ] Install per tenant through `platform.tenant_plugins`; the CRM reads that to decide whether the
-      Quotes tab exists
+      hide it from the app that hosts it. Done in adventsys-platform-service, V102
+- [x] `required_scopes`: `parties.view` and `users.view` — authorities that exist in
+      `authz/CentralPermission`, not invented ones. Writing quotes is this service's own data, not
+      a platform scope
+- [x] Install per tenant through `platform.tenant_plugins`; the CRM reads that to decide whether the
+      Quotes tab exists — which needed a new endpoint, because every existing one on that
+      controller required `integrations.manage`
+- [ ] OK Quotes refusing requests from a tenant that has not installed it. Hiding a tab is not a
+      gate; the service itself should check, the way `AppAccessGuard` does for an app
 
 ### 7. Deployment
 
@@ -195,6 +200,73 @@ entities, not written by hand — so the "a fresh database does not work yet" ca
 tenant-A token lists only A's two; the tenant-B token lists only B's one; a third tenant sees an
 empty list. Tenant B asking for A's quote by reference gets a 404, not a 403 — the row is not
 hidden from them, it does not exist for them.
+
+### Registering as a plugin, which took more than a row
+
+Done in **adventsys-platform-service**, not here: `marketplace_plugins` is the platform's table.
+Branch `feat/register-ok-quotes-plugin`, commit `4a496f7`.
+
+`marketplace_plugins` has existed since V27 with entities, repositories, a service and two
+controllers over it, and **not one row**. OK Quotes is the first plugin, so V102 is also the first
+time that table gets used for what it was built for.
+
+**A plugin, not an app.** `platform.tenant_apps` (V91) answers "does this tenant subscribe to CRM,
+and may this user open it" — a tile in Central and a gate in front of a whole service. Quotes is
+not that. It is hosted inside CRM, reached from CRM's own navigation, and meaningless without it: a
+tenant with Quotes and no CRM has nowhere to put a quote. That is an add-on to an app, which is
+what `tenant_plugins` models.
+
+`supported_apps` is `["crm"]`, correcting the earlier plan's `["books","worklyhub"]` — either would
+have hidden the plugin from the one app that hosts it. Books is on the other side of the hand-off,
+which makes it a dependency, not a host. `webhook_url` is null because nothing in the platform
+needs to call OK Quotes; the traffic runs the other way.
+
+#### The registration was worth nothing on its own
+
+Every endpoint on `TenantPluginController`, the `GET` included, requires `integrations.manage`. So
+the question this whole item exists to make answerable — *does this tenant have Quotes* — could
+only be asked by an administrator. The CRM asks it to decide whether to draw a tab, for a
+salesperson who will never hold that authority. In practice that means the tab gets drawn for
+everyone and the registration means nothing.
+
+`GET /api/v1/platform/tenant/plugins/installed` returns just the active plugin keys for the
+caller's own tenant, with a method-level `isAuthenticated()` that deliberately overrides the
+class-level guard. Keys only: an installation's `configuration` can hold a plugin's own settings.
+
+#### And installing was broken three ways
+
+All the same mistake — letting a database constraint answer a question the service can answer:
+
+- installing an unregistered key hit the foreign key to `marketplace_plugins` → **500**
+- installing one twice hit `UNIQUE (tenant_id, plugin_key)` → **500**
+- `uninstall` only marks the row deleted, and that constraint still counts it, so **a plugin
+  removed once could never be installed again**
+
+Now an unknown key is a 404 naming it, a repeat install is idempotent and returns the existing
+installation, and a removed plugin installs again by reactivating its row. Six tests cover this and
+the authority split; there were none for the area before.
+
+#### Verified against a real platform-service
+
+On a throwaway Postgres and Redis: V1–V102 apply, the row registers with `supported_apps ["crm"]`,
+and then
+
+| | |
+|---|---|
+| catalogue, EMPLOYEE token | 200, lists `ok-quotes` |
+| administrator view, EMPLOYEE | 403 |
+| `/installed`, EMPLOYEE | 200, `[]` |
+| `/installed`, no token | 403 |
+| install as SUPER_ADMIN | 201 |
+| `/installed`, EMPLOYEE, after install | 200, `["ok-quotes"]` |
+| `/installed`, another tenant's EMPLOYEE | 200, `[]` |
+| uninstall, then install again | works |
+
+**What this does not do.** Hiding a tab is not a gate. Nothing stops a request reaching OK Quotes
+from a tenant that never installed the plugin — the service does not check, and the CRM UI deciding
+not to draw a link is a decision in a browser. The service should check it itself, the way
+`AppAccessGuard` does for an app, and that is the next thing in this workstream rather than a
+detail.
 
 ### Row level security, and why it is not an interceptor
 

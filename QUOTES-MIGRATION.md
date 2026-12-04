@@ -528,28 +528,28 @@ line whose tax Books cannot resolve is created `incomplete`, which blocks confir
 finance sets a tax group — that is what `incompleteLines` names. See `add-quote-to-sales-order` in
 officekind-books.
 
-**Authentication is not settled, and the two sides do not yet agree.** What this repository sends
-is the per-tenant signature below. What Books' `QuoteWebhookGuard` verifies today is a single
-shared bearer token in `X-Webhook-Token` — a constant-time compare against one
-`QUOTE_WEBHOOK_SECRET`, with no tenant binding and no timestamp. An earlier version of this
-document asserted the opposite, that the guard already verified a signature; it does not, and a
-hand-off made today would be a 401.
-
-Where this lands: the plugin registry (platform `add-plugin-registry`, tasks 4.3–4.4) replaces both
-with v2 signing — `"v2\n" + timestamp + "\n" + tenantId + "\n" + pluginId + "\n" + METHOD +
-"\n" + path + "\n" + hex(SHA-256(rawBody))`, verified by platform-core's `PluginCallGuard`
-against a per-tenant secret the registry issues and rotates. Books gains a `verify-mode` of
-`legacy | both | registry` so the two services can be deployed in either order. Until that is done
-the pair cannot be exercised end to end, whichever of the two shapes is used.
-
-The scheme below is what this client sends now, and is superseded by v2:
+**Authentication: the two sides agree.** Books' `QuoteWebhookGuard` verifies the per-tenant
+signature this client sends — checked against the guard on `origin/staging`, not inferred:
 
 - the tenant key is `HMAC-SHA256(masterSecret, "quote-webhook|" + tenantId)`, derived independently
   on each side, so the master secret never travels and a key issued for one tenant is useless
   against another;
 - the signature is `HMAC-SHA256(tenantKey, timestamp + "\n" + signedPayload)`, hex, with epoch
   seconds in `X-Webhook-Timestamp`;
-- a timestamp more than 300 seconds from the verifier's clock is to be rejected.
+- Books rejects a timestamp more than 300 seconds (`QuoteWebhookGuard.TOLERANCE_SECONDS`) from its
+  own clock, and compares in constant time.
+
+Two earlier versions of this paragraph were wrong in opposite directions — one said the call
+carries an `X-Webhook-Token` bearer token, the next said the guard did not verify a signature at
+all. Both were written from a stale checkout of Books. It does.
+
+Where this is heading: the plugin registry (platform `add-plugin-registry`, tasks 4.3–4.4) replaces
+this scheme with v2 signing — `"v2\n" + timestamp + "\n" + tenantId + "\n" + pluginId + "\n" +
+METHOD + "\n" + path + "\n" + hex(SHA-256(rawBody))` — verified by platform-core's
+`PluginCallGuard` against a per-tenant secret the registry issues and rotates, with a Books
+`verify-mode` of `legacy | both | registry` so the two services can be deployed in either order.
+Signing the raw body is the better design (it removes the canonicalisation problem below
+entirely); until it lands, the scheme above is what both sides run.
 
 `signedPayload` is where the two sides must agree exactly. Books' existing webhook signs four
 header fields; this one **also signs the lines**, because they carry the money — without them a

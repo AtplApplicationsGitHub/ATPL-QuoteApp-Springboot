@@ -1,19 +1,25 @@
 package com.officekind.quotes.quote.controller;
 
+import com.adventsys.platform.dto.ApiResponse;
 import com.officekind.quotes.config.SecurityHelper;
 import com.officekind.quotes.quote.entity.QuoteRefConfig;
 import com.officekind.quotes.quote.repository.QuoteRefConfigRepository;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.UUID;
 
+/**
+ * How this tenant numbers its quotes: prefix, separator, date part, serial width, when it resets.
+ */
 @RestController
 @RequestMapping("/api/quote-ref-config")
-@CrossOrigin(origins = {
-        "https://699db1e4064fec9991497b90--sprightly-vacherin-2274ac.netlify.app",
-        "http://localhost:4200"
-})
+// CORS is one decision for the whole service, in SecurityConfig. The @CrossOrigin that was here
+// named a Netlify deploy preview of the old standalone app.
 public class QuoteRefConfigController {
 
     private final QuoteRefConfigRepository configRepository;
@@ -25,16 +31,20 @@ public class QuoteRefConfigController {
         this.securityHelper   = securityHelper;
     }
 
+    /**
+     * A tenant that has never saved one gets the defaults, unsaved. Answering 404 would make the
+     * settings screen handle "no row yet" as an error, which it is not.
+     */
     @GetMapping
-    public ResponseEntity<QuoteRefConfig> getConfig() {
+    public ResponseEntity<ApiResponse<QuoteRefConfig>> getConfig() {
         String tenantId = securityHelper.getCurrentTenantId();
         QuoteRefConfig config = configRepository.findByTenantId(tenantId)
                 .orElseGet(() -> defaultConfig(tenantId));
-        return ResponseEntity.ok(config);
+        return ResponseEntity.ok(ApiResponse.ok(config));
     }
 
     @PostMapping
-    public ResponseEntity<QuoteRefConfig> saveConfig(@RequestBody QuoteRefConfig config) {
+    public ResponseEntity<ApiResponse<QuoteRefConfig>> saveConfig(@RequestBody QuoteRefConfig config) {
         String tenantId = securityHelper.getCurrentTenantId();
         UUID userId = securityHelper.getCurrentUserId();
 
@@ -57,7 +67,7 @@ public class QuoteRefConfigController {
         existing.setUpdatedBy(userId);
         existing.setLastSerial(config.getLastSerial());
 
-        return ResponseEntity.ok(configRepository.save(existing));
+        return ResponseEntity.ok(ApiResponse.ok(configRepository.save(existing)));
     }
 
     private QuoteRefConfig defaultConfig(String tenantId) {

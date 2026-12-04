@@ -90,9 +90,19 @@ public interface QuoteHeaderRepository extends JpaRepository<QuoteHeader, UUID> 
             @Param("tenantId") String tenantId,
             @Param("sinceDate") LocalDate sinceDate);
 
+    /**
+     * Report rows for a date window, optionally narrowed by customer name.
+     *
+     * <p>{@code customerName} must not be null — pass an empty string for "any customer", which
+     * {@code LIKE '%%'} answers. The obvious form, {@code :customerName IS NULL OR LOWER(...)},
+     * looks right and fails: with a null bound into a string function PostgreSQL cannot infer the
+     * parameter's type, sends it as {@code bytea}, and the whole statement dies on
+     * {@code function lower(bytea) does not exist}. The report has never worked without a customer
+     * filter because of it.
+     */
     @Query("SELECT q FROM QuoteHeader q " +
-                        "WHERE q.tenantId = :tenantId " +
-            "AND (:customerName IS NULL OR LOWER(q.customerName) LIKE LOWER(CONCAT('%', :customerName, '%'))) " +
+            "WHERE q.tenantId = :tenantId " +
+            "AND LOWER(q.customerName) LIKE LOWER(CONCAT('%', :customerName, '%')) " +
             "AND q.quoteDate BETWEEN :fromDate AND :toDate " +
             "ORDER BY q.quoteDate ASC")
     List<QuoteHeader> findForReportWithCustomer(

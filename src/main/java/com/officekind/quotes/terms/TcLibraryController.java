@@ -1,23 +1,35 @@
 package com.officekind.quotes.terms;
 
+import com.adventsys.platform.dto.ApiResponse;
+import com.adventsys.platform.exception.ResourceNotFoundException;
 import com.officekind.quotes.config.SecurityHelper;
-import com.officekind.quotes.terms.TcLibrary;
-import com.officekind.quotes.terms.TcType;
-import com.officekind.quotes.terms.TcLibraryRepository;
-import com.officekind.quotes.terms.TcTypeRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * The terms-and-conditions library: types, and the clauses filed under them.
+ *
+ * <p>Answers with the {@link ApiResponse} envelope and catches nothing — exceptions reach
+ * platform-core's handler, which knows that a {@code ResourceNotFoundException} is a 404. The
+ * previous version caught {@code RuntimeException} and answered 404 for it, so a null pointer in
+ * here told the caller the term did not exist.
+ */
 @RestController
 @RequestMapping("/api/tc")
-@CrossOrigin(origins = {
-        "https://699db1e4064fec9991497b90--sprightly-vacherin-2274ac.netlify.app",
-        "http://localhost:4200"
-})
+// CORS is one decision for the whole service, in SecurityConfig. The @CrossOrigin that was here
+// named a Netlify deploy preview of the old standalone app.
 public class TcLibraryController {
 
     private final TcLibraryRepository tcLibraryRepository;
@@ -35,190 +47,139 @@ public class TcLibraryController {
     // ── TYPES ──────────────────────────────────────────
 
     @GetMapping("/types")
-    public ResponseEntity<List<TcType>> getAllTypes() {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            List<TcType> types = tcTypeRepository.findByTenantId(tenantId);
-            return ResponseEntity.ok(types);
-        } catch (Exception e) {
-            System.err.println("❌ Error fetching types: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<ApiResponse<List<TcType>>> getAllTypes() {
+        String tenantId = securityHelper.getCurrentTenantId();
+        return ResponseEntity.ok(ApiResponse.ok(tcTypeRepository.findByTenantId(tenantId)));
     }
 
     @PostMapping("/types")
-    public ResponseEntity<TcType> createType(@RequestBody TcType tcType) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            UUID userId = securityHelper.getCurrentUserId();
+    public ResponseEntity<ApiResponse<TcType>> createType(@RequestBody TcType tcType) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
 
-            tcType.setTenantId(tenantId);
-            tcType.setCreatedBy(userId);
-            tcType.setUpdatedBy(userId);
+        tcType.setTenantId(tenantId);
+        tcType.setCreatedBy(userId);
+        tcType.setUpdatedBy(userId);
 
-            TcType saved = tcTypeRepository.save(tcType);
-            return new ResponseEntity<>(saved, HttpStatus.CREATED);
-        } catch (Exception e) {
-            System.err.println("❌ Error creating type: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(tcTypeRepository.save(tcType)));
     }
 
     @DeleteMapping("/types/{id}")
-    public ResponseEntity<Void> deleteType(@PathVariable UUID id) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-
-            TcType type = tcTypeRepository.findByTypeIdAndTenantId(id, tenantId)
-                    .orElseThrow(() -> new RuntimeException("Type not found"));
-
-            tcTypeRepository.delete(type);
-            return new ResponseEntity<>(HttpStatus.NO_CONTENT);
-        } catch (RuntimeException e) {
-            System.err.println("❌ Error deleting type: " + e.getMessage());
-            return ResponseEntity.notFound().build();
-        } catch (Exception e) {
-            System.err.println("❌ Error deleting type: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<ApiResponse<Void>> deleteType(@PathVariable UUID id) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        TcType type = tcTypeRepository.findByTypeIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Terms type", id));
+        tcTypeRepository.delete(type);
+        return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     // ── TERMS ──────────────────────────────────────────
 
     @GetMapping("/terms")
-    public ResponseEntity<List<TcLibrary>> getAllTerms() {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            List<TcLibrary> terms = tcLibraryRepository.findByTenantIdWithTypeOrderBySortOrderAsc(tenantId);
-            return ResponseEntity.ok(terms);
-        } catch (Exception e) {
-            System.err.println("❌ Error fetching terms: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<ApiResponse<List<TcLibrary>>> getAllTerms() {
+        String tenantId = securityHelper.getCurrentTenantId();
+        return ResponseEntity.ok(ApiResponse.ok(
+                tcLibraryRepository.findByTenantIdWithTypeOrderBySortOrderAsc(tenantId)));
     }
 
     @PostMapping("/terms")
-    public ResponseEntity<TcLibrary> createTerm(@RequestBody TcLibrary term) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            UUID userId = securityHelper.getCurrentUserId();
+    public ResponseEntity<ApiResponse<TcLibrary>> createTerm(@RequestBody TcLibrary term) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
 
-            term.setTenantId(tenantId);
-            term.setCreatedBy(userId);
-            term.setUpdatedBy(userId);
+        term.setTenantId(tenantId);
+        term.setCreatedBy(userId);
+        term.setUpdatedBy(userId);
 
-            if (term.getTcType() == null || term.getTcType().getTypeId() == null) {
-                TcType generalType = tcTypeRepository.findByTypeNameAndTenantId("General", tenantId)
-                        .orElseGet(() -> {
-                            TcType t = new TcType();
-                            t.setTypeName("General");
-                            t.setTenantId(tenantId);
-                            t.setCreatedBy(userId);
-                            t.setUpdatedBy(userId);
-                            return tcTypeRepository.save(t);
-                        });
-                term.setTcType(generalType);
-            } else {
-                TcType type = tcTypeRepository.findByTypeIdAndTenantId(term.getTcType().getTypeId(), tenantId)
-                        .orElseThrow(() -> new RuntimeException("Type not found"));
-                term.setTcType(type);
-            }
-
-            if (term.getSortOrder() == null) {
-                int maxOrder = (int) tcLibraryRepository.countByTenantId(tenantId);
-                term.setSortOrder(maxOrder + 1);
-            }
-
-            TcLibrary saved = tcLibraryRepository.save(term);
-            return new ResponseEntity<>(saved, HttpStatus.CREATED);
-        } catch (Exception e) {
-            System.err.println("❌ Error creating term: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        if (term.getTcType() == null || term.getTcType().getTypeId() == null) {
+            // A clause with no type still has to be filable, so the tenant gets a General type the
+            // first time one arrives without one.
+            TcType generalType = tcTypeRepository.findByTypeNameAndTenantId("General", tenantId)
+                    .orElseGet(() -> {
+                        TcType t = new TcType();
+                        t.setTypeName("General");
+                        t.setTenantId(tenantId);
+                        t.setCreatedBy(userId);
+                        t.setUpdatedBy(userId);
+                        return tcTypeRepository.save(t);
+                    });
+            term.setTcType(generalType);
+        } else {
+            term.setTcType(requireType(term.getTcType().getTypeId(), tenantId));
         }
+
+        if (term.getSortOrder() == null) {
+            term.setSortOrder((int) tcLibraryRepository.countByTenantId(tenantId) + 1);
+        }
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(tcLibraryRepository.save(term)));
     }
 
     @PutMapping("/terms/{id}")
-    public ResponseEntity<TcLibrary> updateTerm(@PathVariable UUID id, @RequestBody TcLibrary term) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            UUID userId = securityHelper.getCurrentUserId();
+    public ResponseEntity<ApiResponse<TcLibrary>> updateTerm(@PathVariable UUID id,
+                                                            @RequestBody TcLibrary term) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
 
-            TcLibrary existing = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
-                    .orElseThrow(() -> new RuntimeException("Term not found"));
+        TcLibrary existing = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Term", id));
 
-            existing.setTermText(term.getTermText());
-            existing.setUpdatedBy(userId);
+        existing.setTermText(term.getTermText());
+        existing.setUpdatedBy(userId);
 
-            if (term.getSortOrder() != null) {
-                existing.setSortOrder(term.getSortOrder());
-            }
-
-            if (term.getTcType() != null && term.getTcType().getTypeId() != null) {
-                TcType type = tcTypeRepository.findByTypeIdAndTenantId(term.getTcType().getTypeId(), tenantId)
-                        .orElseThrow(() -> new RuntimeException("Type not found"));
-                existing.setTcType(type);
-            } else {
-                existing.setTcType(null);
-            }
-
-            TcLibrary updated = tcLibraryRepository.save(existing);
-            return ResponseEntity.ok(updated);
-        } catch (RuntimeException e) {
-            System.err.println("❌ Error updating term: " + e.getMessage());
-            return ResponseEntity.notFound().build();
-        } catch (Exception e) {
-            System.err.println("❌ Error updating term: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        if (term.getSortOrder() != null) {
+            existing.setSortOrder(term.getSortOrder());
         }
+
+        if (term.getTcType() != null && term.getTcType().getTypeId() != null) {
+            existing.setTcType(requireType(term.getTcType().getTypeId(), tenantId));
+        } else {
+            existing.setTcType(null);
+        }
+
+        return ResponseEntity.ok(ApiResponse.ok(tcLibraryRepository.save(existing)));
     }
 
     @DeleteMapping("/terms/{id}")
-    public ResponseEntity<Void> deleteTerm(@PathVariable UUID id) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-
-            TcLibrary term = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
-                    .orElseThrow(() -> new RuntimeException("Term not found"));
-
-            tcLibraryRepository.delete(term);
-            return new ResponseEntity<>(HttpStatus.NO_CONTENT);
-        } catch (RuntimeException e) {
-            System.err.println("❌ Error deleting term: " + e.getMessage());
-            return ResponseEntity.notFound().build();
-        } catch (Exception e) {
-            System.err.println("❌ Error deleting term: " + e.getMessage());
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+    public ResponseEntity<ApiResponse<Void>> deleteTerm(@PathVariable UUID id) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        TcLibrary term = tcLibraryRepository.findByTermIdAndTenantId(id, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Term", id));
+        tcLibraryRepository.delete(term);
+        return ResponseEntity.ok(ApiResponse.ok(null));
     }
 
     // ── REORDER ────────────────────────────────────────
 
-    static class ReorderItem {
+    /** What the drag-and-drop list sends back: every moved clause and its new position. */
+    public static class ReorderItem {
         public String termId;
         public Integer sortOrder;
     }
+
     @Transactional
     @PutMapping("/terms/reorder")
-    public ResponseEntity<Void> reorderTerms(@RequestBody List<ReorderItem> items) {
-        try {
-            String tenantId = securityHelper.getCurrentTenantId();
-            UUID userId = securityHelper.getCurrentUserId();
+    public ResponseEntity<ApiResponse<Void>> reorderTerms(@RequestBody List<ReorderItem> items) {
+        String tenantId = securityHelper.getCurrentTenantId();
+        UUID userId = securityHelper.getCurrentUserId();
 
-            for (ReorderItem item : items) {
-                UUID termId = UUID.fromString(item.termId);
-                tcLibraryRepository.findByTermIdAndTenantId(termId, tenantId).ifPresent(term -> {
-                    term.setSortOrder(item.sortOrder);
-                    term.setUpdatedBy(userId);
-                    tcLibraryRepository.save(term);
-                });
-            }
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            System.err.println("❌ Error reordering terms: " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        for (ReorderItem item : items) {
+            UUID termId = UUID.fromString(item.termId);
+            // A term the tenant cannot see is skipped rather than refused: reordering is a whole
+            // list at a time, and one stale id in the payload should not lose the other moves.
+            tcLibraryRepository.findByTermIdAndTenantId(termId, tenantId).ifPresent(term -> {
+                term.setSortOrder(item.sortOrder);
+                term.setUpdatedBy(userId);
+                tcLibraryRepository.save(term);
+            });
         }
+        return ResponseEntity.ok(ApiResponse.ok(null));
+    }
+
+    private TcType requireType(UUID typeId, String tenantId) {
+        return tcTypeRepository.findByTypeIdAndTenantId(typeId, tenantId)
+                .orElseThrow(() -> new ResourceNotFoundException("Terms type", typeId));
     }
 }

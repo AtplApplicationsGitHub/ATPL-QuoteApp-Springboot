@@ -110,12 +110,12 @@ added over time.
 - [ ] `GatewayHeaderAuthFilter` and `TenantRlsInterceptor` — the interceptor goes in with the RLS
       policies, not before them
 - [x] No login endpoint. Every token comes from platform-service
-- [ ] `GlobalExceptionHandler` and the `ApiResponse` envelope from `adventsys-platform-core`, so
-      error shapes match CRM and Books. **Not done, and bigger than it looks.** The controllers
-      return bare entities (`ResponseEntity<List<QuoteHeader>>`) and catch `Exception` to return a
-      500, so platform-core's handler would never see anything even once it is registered: the
-      `catch` blocks have to go first. Until then the CRM UI cannot unwrap `r.data` the way its own
-      services do, so this blocks the UI work rather than following it
+- [x] `GlobalExceptionHandler` and the `ApiResponse` envelope from `adventsys-platform-core`, so
+      error shapes match CRM and Books. Every endpoint answers `{data, success, timestamp}` or
+      `{error: {code, message}, success: false}`; the controllers catch nothing, and the handler is
+      imported by `ExceptionHandlingConfig` because component scanning starts at
+      `com.officekind.quotes` and would never find it. Registering it alone was not enough — see
+      *What has actually been run*
 
 ### 3. Tenant isolation
 
@@ -191,6 +191,64 @@ entities, not written by hand — so the "a fresh database does not work yet" ca
 tenant-A token lists only A's two; the tenant-B token lists only B's one; a third tenant sees an
 empty list. Tenant B asking for A's quote by reference gets a 404, not a 403 — the row is not
 hidden from them, it does not exist for them.
+
+### The envelope, and what registering one handler broke
+
+Added after the migrations, in the same spirit: written, then run.
+
+Every endpoint now answers `{"data": ..., "success": true, "timestamp": ...}`, and every failure
+answers `{"error": {"code": ..., "message": ...}, "success": false}` with a status that means
+something. The controllers catch nothing at all. What they used to do was wrap each method in
+`catch (Exception)`, print to `System.err` with an emoji, and answer 500 — so a missing quote, a
+malformed body and a dropped database connection were one thing to the caller, and the stack trace
+went somewhere no aggregator reads. Several methods also caught `RuntimeException` and answered
+404, which turned any bug at all into "not found".
+
+**Registering platform-core's handler was not sufficient; on its own it made things worse.** That
+handler ends in a `catch`-all on `Exception`, which is exactly what lets the controllers stop
+catching — but it also beats Spring MVC's own resolvers, which would have answered 400, 404, 405
+and 415. So with the handler in and nothing else, *every* malformed request became
+`500 INTERNAL_ERROR`: a typo'd URL, a truncated JSON body and a database that had fallen over all
+read the same to the UI and to anything watching the error rate. `BadRequestAdvice` sits ahead of
+it, the way crm-api's `DisconnectedClientAdvice` does, and answers:
+
+| request | was | is |
+|---|---|---|
+| unmapped URL | 500 | 404 `NOT_FOUND` |
+| wrong method | 500 | 405 `METHOD_NOT_ALLOWED` |
+| malformed or absent JSON body | 500 | 400 `MALFORMED_BODY` |
+| non-JSON content type | 500 | 415 `UNSUPPORTED_MEDIA_TYPE` |
+| a path variable that is not a UUID | 500 | 400 `BAD_PARAMETER`, naming it |
+| deleting a clause a template still uses | 500 | 409 `IN_USE` |
+
+Four defects turned up while checking it, none of them to do with the envelope:
+
+- **The report endpoint had never worked without a customer filter.** The query read
+  `:customerName IS NULL OR LOWER(q.customerName) LIKE LOWER(CONCAT('%', :customerName, '%'))`,
+  which looks right and is not: with a null bound into a string function PostgreSQL cannot infer
+  the parameter's type, sends it as `bytea`, and the statement dies on
+  `function lower(bytea) does not exist`. The filter is optional in the UI, so this was the common
+  case. Fixed by passing an empty string and dropping the null branch.
+- **An empty report request body was a `NullPointerException`**, because `resolveDateRange`
+  switched straight on `durationType`. A `CUSTOM` range with no dates passed two nulls into the
+  query rather than saying what was missing. Both are 400s now, naming the field.
+- **The Brevo email body was built by string interpolation**, with only `htmlContent` escaped —
+  for double quotes, and not for backslashes. A customer called `Smith "Bob" Ltd` produced invalid
+  JSON and an email that silently never arrived. Jackson builds it now. The HTTP client also had
+  no timeout, which matters because the callers are inside `@Transactional` methods: a Brevo that
+  accepted the connection and then said nothing would hold a database transaction open
+  indefinitely.
+- **`@ConditionalOnMissingBean` on the `ObjectMapper` bean is unreliable** outside an
+  auto-configuration. One restart failed with "required a bean of type ObjectMapper that could not
+  be found" and the next succeeded. Removed: nothing else defines one, so it guarded nothing.
+
+Also removed two more `@CrossOrigin` annotations naming a Netlify deploy preview of the old
+standalone app, which had survived in the terms and quote-reference controllers.
+
+Verified on a cold start against an empty database: ten endpoints answering with the envelope, ten
+error paths answering with the right status, deletes returning 200 with `data: null` the way
+crm-api's do, and the generated Spring Security password that `spring-boot-starter-security` logs
+confirmed not to be a way in (basic auth with it gets 403).
 
 ### What that run cost to find
 

@@ -19,12 +19,13 @@ public class QuoteReportService {
     @Transactional(readOnly = true)
     public List<QuoteReportRow> generateReport(QuoteReportRequest request) {
         LocalDate[] range = resolveDateRange(request);
-        LocalDate from = range[0];
-        LocalDate to   = range[1];
+
+        // Empty, never null: see findForReportWithCustomer for why a null here breaks the query.
+        String customerFilter = request.getCustomerName() == null ? "" : request.getCustomerName();
 
         List<QuoteHeader> headers = quoteHeaderRepository.findForReportWithCustomer(
                 request.getTenantId(),
-                request.getCustomerName(),
+                customerFilter,
                 range[0], range[1]
         );
 
@@ -63,8 +64,22 @@ public class QuoteReportService {
 
     // ─── Date range resolver ───────────────────────────────────────────────
 
+    /**
+     * The window the report covers.
+     *
+     * <p>Every refusal here is an {@link IllegalArgumentException}, which platform-core's handler
+     * answers as a 400 naming what was wrong. It used to switch straight on {@code durationType},
+     * so a request body without one threw a {@code NullPointerException} and the caller was told
+     * the server had failed — and a {@code CUSTOM} range with no dates passed two nulls into the
+     * query rather than saying what was missing.
+     */
     private LocalDate[] resolveDateRange(QuoteReportRequest req) {
         LocalDate today = LocalDate.now();
+
+        if (req.getDurationType() == null || req.getDurationType().isBlank()) {
+            throw new IllegalArgumentException(
+                    "durationType is required: LAST_MONTH, LAST_6_MONTHS, FINANCIAL_YEAR or CUSTOM");
+        }
 
         return switch (req.getDurationType()) {
             case "LAST_MONTH" -> new LocalDate[]{
@@ -77,13 +92,21 @@ public class QuoteReportService {
                     today
             };
             case "FINANCIAL_YEAR" -> resolveFinancialYear(req.getFyType(), today);
-            case "CUSTOM" -> new LocalDate[]{
-                    req.getFromDate(),
-                    req.getToDate()
-            };
+            case "CUSTOM" -> customRange(req);
             default -> throw new IllegalArgumentException(
                     "Unknown durationType: " + req.getDurationType());
         };
+    }
+
+    private static LocalDate[] customRange(QuoteReportRequest req) {
+        if (req.getFromDate() == null || req.getToDate() == null) {
+            throw new IllegalArgumentException(
+                    "fromDate and toDate are both required when durationType is CUSTOM");
+        }
+        if (req.getFromDate().isAfter(req.getToDate())) {
+            throw new IllegalArgumentException("fromDate is after toDate");
+        }
+        return new LocalDate[]{req.getFromDate(), req.getToDate()};
     }
 
     private LocalDate[] resolveFinancialYear(String fyType, LocalDate today) {

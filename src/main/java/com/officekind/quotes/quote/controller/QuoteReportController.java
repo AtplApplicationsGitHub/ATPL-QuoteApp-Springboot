@@ -1,5 +1,6 @@
 package com.officekind.quotes.quote.controller;
 
+import com.adventsys.platform.dto.ApiResponse;
 import com.officekind.quotes.config.SecurityHelper;
 import com.officekind.quotes.quote.entity.QuoteReportRequest;
 import com.officekind.quotes.quote.entity.QuoteReportRow;
@@ -27,9 +28,10 @@ public class QuoteReportController {
      * could report on any organisation's quotes by changing one header value.
      */
     @PostMapping
-    public ResponseEntity<List<QuoteReportRow>> generateReport(@RequestBody QuoteReportRequest request) {
+    public ResponseEntity<ApiResponse<List<QuoteReportRow>>> generateReport(
+            @RequestBody QuoteReportRequest request) {
         request.setTenantId(securityHelper.getCurrentTenantId());
         List<QuoteReportRow> rows = quoteReportService.generateReport(request);
-        return ResponseEntity.ok(rows);
+        return ResponseEntity.ok(ApiResponse.ok(rows));
     }
 }

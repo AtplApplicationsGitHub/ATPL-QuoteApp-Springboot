@@ -1,5 +1,7 @@
 package com.officekind.quotes.quote.service;
 
+import com.adventsys.platform.exception.ResourceNotFoundException;
+
 import com.officekind.quotes.quote.entity.QuoteRefConfig;
 import com.officekind.quotes.platform.PlatformClient;
 import com.officekind.quotes.platform.PlatformParty;
@@ -174,8 +176,7 @@ public class QuoteServiceImpl implements QuoteService {
     public QuoteHeader updateQuote(UUID quoteId, QuoteHeader quoteHeader,
                                    String tenantId, UUID userId) {
         QuoteHeader existing = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Quote not found with id: " + quoteId));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote", quoteId));
 
         // Same snapshot rule on update: re-read the party and restate it on the quote, so an
         // edit picks up a corrected name while a quote nobody edits keeps the one it was sent with.
@@ -226,8 +227,7 @@ public class QuoteServiceImpl implements QuoteService {
     public void updateQuoteTerms(UUID quoteId, List<QuoteTermsCondition> terms,
                                  String tenantId, UUID userId) {
         QuoteHeader header = quoteHeaderRepository.findByIdWithTerms(quoteId, tenantId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Quote not found with id: " + quoteId));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote", quoteId));
 
         // ✅ Delete existing then flush before re-inserting
         List<QuoteTermsCondition> existingTerms = quoteTermsConditionRepository
@@ -250,8 +250,7 @@ public class QuoteServiceImpl implements QuoteService {
     @Override
     public void deleteQuote(UUID quoteId, String tenantId) {
         QuoteHeader quote = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Quote not found with id: " + quoteId));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote", quoteId));
         quoteHeaderRepository.delete(quote);
     }
 
@@ -261,8 +260,7 @@ public class QuoteServiceImpl implements QuoteService {
     public QuoteDetail addQuoteDetail(QuoteDetail quoteDetail, String tenantId, UUID userId) {
         UUID quoteId = quoteDetail.getQuoteId();
         QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Quote not found with id: " + quoteId));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote", quoteId));
 
         quoteDetail.setTenantId(tenantId);
         quoteDetail.setQuoteHeader(header);
@@ -286,8 +284,7 @@ public class QuoteServiceImpl implements QuoteService {
     public QuoteDetail updateQuoteDetail(UUID slNo, QuoteDetail quoteDetail,
                                          String tenantId, UUID userId) {
         QuoteDetail existingDetail = quoteDetailRepository.findBySlNoAndTenantId(slNo, tenantId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Quote detail not found with slNo: " + slNo));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote line", slNo));
 
         // ✅ get headerId before any changes — avoids LAZY access after save
         UUID headerId = quoteDetailRepository.findQuoteIdBySlNo(slNo);
@@ -313,7 +310,7 @@ public class QuoteServiceImpl implements QuoteService {
     @Override
     public void deleteQuoteDetail(UUID slNo, String tenantId) {
         QuoteDetail detail = quoteDetailRepository.findBySlNoAndTenantId(slNo, tenantId)
-                .orElseThrow(() -> new RuntimeException("Quote detail not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote line", slNo));
 
         // ✅ fetch headerId via repo query — no LAZY relationship access
         UUID headerId = quoteDetailRepository.findQuoteIdBySlNo(slNo);
@@ -457,7 +454,7 @@ public class QuoteServiceImpl implements QuoteService {
     // ✅ Used after add/update/delete of individual line items
     private void recalculateHeaderTotals(UUID quoteId, String tenantId, UUID userId) {
         QuoteHeader header = quoteHeaderRepository.findByQuoteIdAndTenantId(quoteId, tenantId)
-                .orElseThrow(() -> new RuntimeException("Quote not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Quote", quoteId));
 
         List<QuoteDetail> allDetails = quoteDetailRepository
                 .findByQuoteHeader_QuoteIdAndTenantId(quoteId, tenantId);

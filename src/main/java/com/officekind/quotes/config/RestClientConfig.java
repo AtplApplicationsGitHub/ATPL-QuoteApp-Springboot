@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -36,9 +35,15 @@ public class RestClientConfig {
      * <p>Same settings as crm-api's: unknown properties are ignored so a new field on a platform
      * response is not a reason for a quote to stop working, and dates read as ISO strings rather
      * than epoch numbers.
+     *
+     * <p>Deliberately not {@code @ConditionalOnMissingBean}. That annotation is only dependable
+     * inside an auto-configuration, where it runs after user beans are known; on a plain
+     * {@code @Configuration} it is evaluated in whatever order the configurations happen to be
+     * processed. With it, one restart here failed with "required a bean of type ObjectMapper that
+     * could not be found" and the next succeeded. Nothing else defines one, so the condition
+     * bought nothing and risked that.
      */
     @Bean
-    @ConditionalOnMissingBean
     public ObjectMapper objectMapper() {
         return new ObjectMapper()
                 .registerModule(new JavaTimeModule())

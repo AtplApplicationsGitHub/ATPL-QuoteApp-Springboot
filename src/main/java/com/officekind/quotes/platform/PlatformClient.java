@@ -1,6 +1,7 @@
 package com.officekind.quotes.platform;
 
 import com.adventsys.platform.exception.ResourceNotFoundException;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -53,17 +54,16 @@ public class PlatformClient {
     /** The party, or a not-found if this tenant cannot see it. */
     public PlatformParty getParty(UUID partyId) {
         try {
-            ResponseEntity<JsonNode> response = restTemplate.exchange(
+            ResponseEntity<String> response = restTemplate.exchange(
                     platformBaseUrl + "/api/v1/platform/parties/" + partyId,
                     HttpMethod.GET,
                     new HttpEntity<>(forwardedHeaders()),
-                    JsonNode.class);
-            JsonNode body = response.getBody();
-            if (body == null) {
+                    String.class);
+            String body = response.getBody();
+            if (body == null || body.isBlank()) {
                 throw new ResourceNotFoundException("Customer", partyId);
             }
-            JsonNode data = body.has("data") ? body.get("data") : body;
-            return objectMapper.treeToValue(data, PlatformParty.class);
+            return objectMapper.treeToValue(unwrap(body), PlatformParty.class);
         } catch (HttpClientErrorException.NotFound e) {
             throw new ResourceNotFoundException("Customer", partyId);
         } catch (HttpClientErrorException e) {
@@ -81,17 +81,16 @@ public class PlatformClient {
      */
     public Optional<PlatformUser> getUser(UUID userId) {
         try {
-            ResponseEntity<JsonNode> response = restTemplate.exchange(
+            ResponseEntity<String> response = restTemplate.exchange(
                     platformBaseUrl + "/api/v1/core/users/" + userId,
                     HttpMethod.GET,
                     new HttpEntity<>(forwardedHeaders()),
-                    JsonNode.class);
-            JsonNode body = response.getBody();
-            if (body == null) {
+                    String.class);
+            String body = response.getBody();
+            if (body == null || body.isBlank()) {
                 return Optional.empty();
             }
-            JsonNode data = body.has("data") ? body.get("data") : body;
-            return Optional.ofNullable(objectMapper.treeToValue(data, PlatformUser.class));
+            return Optional.ofNullable(objectMapper.treeToValue(unwrap(body), PlatformUser.class));
         } catch (Exception e) {
             log.warn("Could not read user {} to notify them: {}", userId, e.getMessage());
             return Optional.empty();
@@ -115,15 +114,18 @@ public class PlatformClient {
         int page = 0;
         try {
             while (page < MAX_USER_PAGES) {
-                ResponseEntity<JsonNode> response = restTemplate.exchange(
+                ResponseEntity<String> response = restTemplate.exchange(
                         platformBaseUrl + "/api/v1/core/users?page=" + page + "&size=" + USER_PAGE_SIZE,
                         HttpMethod.GET,
                         new HttpEntity<>(forwardedHeaders()),
-                        JsonNode.class);
-                JsonNode body = response.getBody();
-                JsonNode data = (body != null && body.has("data")) ? body.get("data") : body;
-                JsonNode content = (data != null && data.has("content")) ? data.get("content") : null;
-                if (content == null || !content.isArray() || content.isEmpty()) {
+                        String.class);
+                String body = response.getBody();
+                if (body == null || body.isBlank()) {
+                    break;
+                }
+                JsonNode data = unwrap(body);
+                JsonNode content = data.has("content") ? data.get("content") : data;
+                if (!content.isArray() || content.isEmpty()) {
                     break;
                 }
                 for (JsonNode node : content) {
@@ -146,6 +148,20 @@ public class PlatformClient {
             return List.of();
         }
         return matches;
+    }
+
+    /**
+     * The payload inside platform-service's {@code ApiResponse} envelope, or the whole body if it
+     * is not wrapped.
+     *
+     * <p>Read as a string and parsed here rather than handed to RestTemplate as a typed response.
+     * Two Jackson majors are on the classpath — Boot 4's own Jackson 3 and the Jackson 2 that
+     * jjwt brings — so which one a message converter would reach for is not something this client
+     * should have an opinion about. crm-api's platform client does the same.
+     */
+    private JsonNode unwrap(String body) throws JsonProcessingException {
+        JsonNode root = objectMapper.readTree(body);
+        return root.has("data") ? root.get("data") : root;
     }
 
     /**

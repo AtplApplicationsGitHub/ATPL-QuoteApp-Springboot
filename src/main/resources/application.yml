@@ -17,20 +17,18 @@ spring:
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
         default_schema: quotes
         jdbc:
           lob:
             non_contextual_creation: true
-        boot:
-          allow_jdbc_metadata_access: false
 
   flyway:
     enabled: true
     schemas: quotes
-    default-schema: quotes
-    # The pre-migration schema was created by Hibernate and exists in deployed databases
-    # already. V1 is a marker, not a create script — see db/migration/README.md.
+    locations: classpath:db/migration
+    # For databases that already hold the Hibernate-made tables from before Flyway existed here.
+    # An empty schema runs V1 and builds itself; a schema that already has those tables records V1
+    # as applied and starts at V2, instead of failing on a CREATE TABLE that is already there.
     baseline-on-migrate: true
     baseline-version: 1
 

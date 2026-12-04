@@ -93,38 +93,47 @@ added over time.
 
 ### 1. Rename and restructure
 
-- [ ] `com.example.demo` → `com.officekind.quotes`; `DemoApplication` → `OkQuotesApplication`
-- [ ] `pom.xml`: groupId `com.officekind`, artifactId `ok-quotes`; add `adventsys-platform-core`
+- [x] `com.example.demo` → `com.officekind.quotes`; `DemoApplication` → `OkQuotesApplication`
+- [x] `pom.xml`: groupId `com.officekind`, artifactId `ok-quotes`; add `adventsys-platform-core`
       `1.1.0` from GitHub Packages. **Leave Spring Boot at 4.0.7**
-- [ ] `application.properties` → `application.yml`; port 8095; every secret from the environment
+- [x] `application.properties` → `application.yml`; port 8095; every secret from the environment
       with no committed default
-- [ ] Adopt Flyway. The schema is currently Hibernate-managed, and every step below is a migration
+- [x] Adopt Flyway. The schema is currently Hibernate-managed, and every step below is a migration
 
 ### 2. Platform auth
 
-- [ ] Take `JwtAuthenticationFilter`, `GatewayHeaderAuthFilter`, `TenantRlsInterceptor` and
-      `JwtService` patterns from platform-service; permit only `/actuator/health`, `/v3/api-docs/**`,
-      `/swagger-ui/**`
-- [ ] No login endpoint. Every token comes from platform-service
+- [x] `JwtAuthenticationFilter` and `JwtService` after crm-api's, byte-for-byte on the key
+      derivation and claim names so one platform token works in both; permit only
+      `/actuator/health`, `/v3/api-docs/**`, `/swagger-ui/**`. A token with no `tenantId` claim is
+      refused rather than authenticated — everything here is tenant-scoped, so there is nothing
+      such a caller could be allowed to do
+- [ ] `GatewayHeaderAuthFilter` and `TenantRlsInterceptor` — the interceptor goes in with the RLS
+      policies, not before them
+- [x] No login endpoint. Every token comes from platform-service
 - [ ] `GlobalExceptionHandler` and the `ApiResponse` envelope from `adventsys-platform-core`, so
-      error shapes match CRM and Books
+      error shapes match CRM and Books. **Not done, and bigger than it looks.** The controllers
+      return bare entities (`ResponseEntity<List<QuoteHeader>>`) and catch `Exception` to return a
+      500, so platform-core's handler would never see anything even once it is registered: the
+      `catch` blocks have to go first. Until then the CRM UI cannot unwrap `r.data` the way its own
+      services do, so this blocks the UI work rather than following it
 
 ### 3. Tenant isolation
 
-- [ ] `quotes` schema; `tenant_id` on every table, backfilled then `NOT NULL`
+- [x] `quotes` schema; `tenant_id` on every table, backfilled then `NOT NULL`
 - [ ] Row-level security policies on every table, matching the platform's
       `current_setting('app.current_tenant_id', true)` pattern
 - [ ] Every repository method tenant-scoped; every service reading `TenantContext`
-- [ ] A test proving one tenant cannot read another's quote by id
+- [ ] A test proving one tenant cannot read another's quote by id. Verified by hand against a
+      running service (see *What has actually been run*), not yet pinned down by a test
 
 ### 4. Drop the duplicated masters
 
-- [ ] `PlatformClient` forwarding `Authorization` and `X-Tenant-ID`, after the pattern Books and
+- [x] `PlatformClient` forwarding `Authorization` and `X-Tenant-ID`, after the pattern Books and
       crm-api already use
-- [ ] Customers and companies read from the platform party master; `customerAccountId` on the quote
+- [x] Customers and companies read from the platform party master; `customerAccountId` on the quote
       becomes a platform party id
-- [ ] Users from JWT claims
-- [ ] Drop `customer`, `organization`, `organization_contact`, `app_user`, `app_role`,
+- [x] Users from JWT claims
+- [x] Drop `customer`, `organization`, `organization_contact`, `app_user`, `app_role`,
       `user_org_access` — in a migration, after a row-count check that the platform holds the data
 
 ### 5. CRM and Books integration
@@ -153,6 +162,68 @@ added over time.
 - [ ] Staging deploy following the same path as the other OfficeKind services
 - [ ] End-to-end on staging: deal → quote → terms → submit → approve → accept → Books order number
       back in the CRM
+
+---
+
+## What has actually been run
+
+Everything above the line is written; this is the part that has been watched working, against
+PostgreSQL 16 in a throwaway container on 2026-12-04.
+
+**The migrations, both ways in.** An empty database runs `V1`–`V4` and ends with the eight tables
+the service keeps; a database already holding the pre-Flyway tables records `V1` as applied,
+runs `V2`–`V4`, and lands on the same eight. `ddl-auto=validate` then passes on both, so the
+entities and the SQL agree. `V1` is a real create script now — generated from the pre-migration
+entities, not written by hand — so the "a fresh database does not work yet" caveat is gone.
+
+**The authentication boundary.** With the service up on 8095:
+
+| | |
+|---|---|
+| no token | 403 |
+| `X-Org-Id` / `X-User-Id` headers, no token — the old way in | 403 |
+| valid header and payload, broken signature | 403 |
+| validly signed token with no `tenantId` claim | 403 |
+| valid token | 200 |
+| `/actuator/health` | 200, no token |
+
+**Tenant isolation.** Three quotes seeded directly into the database across two tenants. The
+tenant-A token lists only A's two; the tenant-B token lists only B's one; a third tenant sees an
+empty list. Tenant B asking for A's quote by reference gets a 404, not a 403 — the row is not
+hidden from them, it does not exist for them.
+
+### What that run cost to find
+
+Four things that compiled cleanly and would have failed on first start, all of them now fixed:
+
+1. **Flyway never ran.** Boot 4 moved the auto-configurations out of `spring-boot-autoconfigure`
+   into a module per technology. `flyway-core` alone sits on the classpath doing nothing: the app
+   starts, Hibernate validates against whatever is already there, and nothing anywhere says the
+   migrations were skipped. Needs `org.springframework.boot:spring-boot-flyway`, which crm-api and
+   books both carry.
+2. **No Jackson 2 `ObjectMapper` bean.** Boot 4 auto-configures Jackson 3
+   (`tools.jackson.databind.ObjectMapper`), so a `com.fasterxml.jackson` mapper has to be declared
+   — and platform-core's own auto-configuration wants one too. `PlatformClient` now reads
+   platform replies as strings and parses them here, the way crm-api does, rather than letting a
+   message converter decide which of the two Jackson majors on the classpath to reach for.
+3. **`spring-boot-starter-mail` missing.** platform-core registers a `documentEmailService` taking
+   a `JavaMailSender`. Nothing here sends mail through SMTP — quotes go out via Brevo's HTTP API —
+   but the type has to be on the classpath or the context will not build.
+4. **`/actuator/health` returned 403.** `SecurityConfig` permits it and compose will health-check
+   it, but without `spring-boot-starter-actuator` the endpoint does not exist, so it fell through
+   to `anyRequest().authenticated()`.
+
+The pattern is worth naming: all four are *absences*. Nothing was wrong with the code that was
+written — what was missing was a dependency or a bean that only a running context asks for. No
+amount of reading finds those.
+
+### Still not run
+
+- Anything that calls platform-service. `PlatformClient` is exercised only by not being reached:
+  with nothing on 8090, a quote cannot be created, because creating one resolves a party first.
+- The approver notification, which needs both platform-service and a service credential.
+- Any write path at all, for the same reason.
+- RLS, which does not exist yet.
 
 ---
 

@@ -1,23 +1,48 @@
 # Migrations
 
-The schema predates Flyway: it was created by Hibernate (`ddl-auto=update`) and has been running
-with `ddl-auto=validate` against databases nobody has a create script for.
+Flyway owns this schema. A tenant column, a dropped table or an RLS policy is a reviewable file
+here, not something somebody ran by hand against staging — which is how the schema got into the
+state `V1` records.
 
-`V1__baseline.sql` is therefore a **marker, not a create script**, and `spring.flyway.baseline-on-migrate`
-is on so an existing database adopts it without being rebuilt. Every change from `V2` onwards is a
-real migration.
+## The chain
 
-**Outstanding:** a true baseline. Dump the deployed schema (`pg_dump --schema-only`), check it
-against the entities, and replace `V1` with it, so a database can be built from nothing. That needs
-a live database to dump, which is why it is not in this change.
+| | |
+|---|---|
+| `V1__baseline.sql` | the schema as Hibernate built it, before the platform migration — 15 tables |
+| `V2__tenant_id_on_quote_tables.sql` | `org_id` becomes a varchar `tenant_id` on the 8 surviving tables |
+| `V3__customer_becomes_a_platform_party.sql` | the quote points at a platform party and keeps its own snapshot; the duplicated masters go |
+| `V4__drop_local_users.sql` | `app_user` and `app_role` go; approvers come from a platform role |
 
-## A fresh database does not work yet
+Seven of `V1`'s tables do not survive to the end. That is deliberate: `V1` is the schema deployed
+databases actually have, so the chain can run against one of them, and the later migrations are the
+record of what changed.
 
-Because `V1` is a marker rather than a create script, `V2` onwards only applies to a database that
-already has the Hibernate-made tables. Create an empty database and `V2`'s `ALTER TABLE` fails —
-and even if it were guarded, the app's `ddl-auto=validate` would then fail against a schema with no
-tables.
+## Where V1 came from
 
-That is the cost of adopting Flyway without a dump to hand, and it is the reason the real baseline
-is the first thing to do once a deployed database is reachable. Until then, develop against a copy
-of an existing quote database.
+It was not written by hand. The last pre-migration commit (`63b4e71`) was checked out, its entities
+were pointed at an empty database with `ddl-auto=create`, and the result was dumped with
+`pg_dump --schema-only`. So it is what the entities asked for, not what anyone remembers asking for
+— including the generated constraint names, which are kept because a deployed database already has
+them.
+
+## A fresh database builds itself
+
+Point the app at an empty database and `V1`–`V4` run in order; `ddl-auto=validate` then checks the
+entities against the result. That path is exercised, not assumed — see the commit that added this
+file.
+
+`spring.flyway.baseline-on-migrate` is on for the other case: a database that already holds the
+pre-Flyway tables records `V1` as applied and starts at `V2`, rather than failing on a
+`CREATE TABLE` that is already there.
+
+Both ways in were run against PostgreSQL 16 and end on the same eight tables — see
+*What has actually been run* in `QUOTES-MIGRATION.md`.
+
+## Outstanding
+
+**Row-level security.** The other services back their tenant filters with RLS policies that read
+`current_setting('app.current_tenant_id')`. This service has the `tenant_id` columns but no
+policies, because nothing sets that variable on its connections yet. Enabling RLS before the
+interceptor exists would make every query return nothing, so both arrive together in a later
+migration. Until then isolation is the repositories' own tenant filters — correct, but not defence
+in depth.

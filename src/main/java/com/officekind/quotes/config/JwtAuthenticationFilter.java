@@ -46,6 +46,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     String userId = claims.getSubject();
                     String tenantId = claims.get("tenantId", String.class);
 
+                    // A token with no tenant establishes no identity here. Every row this service
+                    // owns is tenant-scoped, so there is nothing such a caller could be allowed to
+                    // do — and letting it authenticate turns a bad credential into a 500 from the
+                    // first repository call instead of the 403 it is.
+                    if (!StringUtils.hasText(tenantId)) {
+                        log.debug("Rejected a valid token with no tenantId claim");
+                        return;
+                    }
+
                     @SuppressWarnings("unchecked")
                     List<String> roles = claims.get("roles", List.class);
                     List<SimpleGrantedAuthority> authorities = new ArrayList<>();
@@ -57,9 +66,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(auth);
 
-                    if (StringUtils.hasText(tenantId)) {
-                        TenantContext.setTenantId(tenantId);
-                    }
+                    TenantContext.setTenantId(tenantId);
                     TenantContext.setCurrentUser(userId);
                 });
             }

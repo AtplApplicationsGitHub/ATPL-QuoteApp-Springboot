@@ -58,6 +58,26 @@
             <optional>true</optional>
         </dependency>
 
+        <!--
+          SecurityConfig permits /actuator/health and docker-compose's health check calls it; both
+          are dead without this. The same endpoint the crm-api and books containers are checked on.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!--
+          Not for sending mail — quotes go out through Brevo's HTTP API. platform-core's
+          SharedAutoConfiguration registers a documentEmailService that takes a JavaMailSender, so
+          the type has to be on the classpath or the context fails to start. crm-api and books
+          carry it for the same reason.
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
@@ -121,6 +141,16 @@
           column or an RLS policy is a reviewable file rather than something somebody ran by hand
           against staging. See db/migration/README.md for why V1 is a baseline marker.
         -->
+        <dependency>
+            <!--
+              Boot 4 split the autoconfigurations out of spring-boot-autoconfigure into a module
+              per technology. Without this one flyway-core sits on the classpath and never runs:
+              the app starts, Hibernate validates against whatever is there, and nothing says the
+              migrations were skipped. crm-api and books both declare it for the same reason.
+            -->
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-flyway</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>

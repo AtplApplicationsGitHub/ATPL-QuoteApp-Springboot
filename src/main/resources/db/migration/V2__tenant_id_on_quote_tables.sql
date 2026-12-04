@@ -54,4 +54,4 @@ CREATE INDEX IF NOT EXISTS idx_quote_ref_config_tenant       ON quote_ref_config
 -- current_setting('app.current_tenant_id'), and nothing sets that on this service's connections
 -- yet — enabling RLS before the interceptor exists would make every query return nothing.
 -- Isolation today is the repositories' own tenant filters; RLS is the defence in depth that comes
--- with the interceptor, in V3.
+-- with the interceptor, in a later migration.
